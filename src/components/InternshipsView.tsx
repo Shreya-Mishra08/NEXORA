@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { useApp } from '../context/AppContext';
+import { ConfirmDialog } from './ConfirmDialog';
 import type {
   Internship,
   InternshipStatus,
@@ -79,7 +80,7 @@ function statusTextColor(status: InternshipStatus): string {
 }
 
 export function InternshipsView() {
-  const { addToast } = useApp();
+  const { addToast, getDraft, setDraft, clearDraft } = useApp();
   const [viewMode, setViewMode] = useState<'kanban' | 'table'>('kanban');
   const [items, setItems] = useState<Internship[]>([]);
   const [loading, setLoading] = useState(true);
@@ -93,6 +94,17 @@ export function InternshipsView() {
   const [editingItem, setEditingItem] = useState<Internship | null>(null);
   const [form, setForm] = useState<InternshipFormState>(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<Internship | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const savedCreateDraft = getDraft<InternshipFormState>('internship-create');
+  const hasSavedDraft = Boolean(
+    savedCreateDraft &&
+      (savedCreateDraft.company.trim() ||
+        savedCreateDraft.role.trim() ||
+        savedCreateDraft.notes.trim() ||
+        savedCreateDraft.job_url.trim())
+  );
 
   const fetchInternships = useCallback(async () => {
     setLoading(true);
@@ -121,8 +133,29 @@ export function InternshipsView() {
 
   const openCreateModal = (defaultStatus: InternshipStatus = 'Saved') => {
     setEditingItem(null);
-    setForm({ ...EMPTY_FORM, status: defaultStatus });
+    const draft = getDraft<InternshipFormState>('internship-create');
+    if (draft && (draft.company || draft.role || draft.notes || draft.job_url)) {
+      setForm(draft);
+    } else {
+      setForm({ ...EMPTY_FORM, status: defaultStatus });
+    }
     setModalOpen(true);
+  };
+
+  const updateFormField = (patch: Partial<InternshipFormState>) => {
+    setForm((prev) => {
+      const next = { ...prev, ...patch };
+      if (!editingItem) {
+        setDraft('internship-create', next);
+      }
+      return next;
+    });
+  };
+
+  const handleDiscardDraft = () => {
+    clearDraft('internship-create');
+    setForm({ ...EMPTY_FORM, status: 'Applied' });
+    addToast('info', 'Draft discarded');
   };
 
   const openEditModal = (item: Internship) => {
@@ -164,6 +197,7 @@ export function InternshipsView() {
           method: 'POST',
           body: JSON.stringify(form),
         });
+        clearDraft('internship-create');
         addToast('success', 'Internship added', `${form.company} — ${form.role}`);
       }
       setModalOpen(false);
@@ -191,13 +225,18 @@ export function InternshipsView() {
     }
   };
 
-  const handleDelete = async (item: Internship) => {
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
     try {
-      await apiFetch(`/api/internships/${item.id}`, { method: 'DELETE' });
-      addToast('info', 'Internship deleted', `${item.company} — ${item.role}`);
+      await apiFetch(`/api/internships/${deleteTarget.id}`, { method: 'DELETE' });
+      addToast('info', 'Internship deleted', `${deleteTarget.company} — ${deleteTarget.role}`);
+      setDeleteTarget(null);
       await fetchInternships();
     } catch (err) {
       addToast('error', 'Delete failed', err instanceof Error ? err.message : undefined);
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -279,7 +318,7 @@ export function InternshipsView() {
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-slate-950 bg-gradient-to-r from-emerald-400 to-cyan-400 hover:from-emerald-300 hover:to-cyan-300 shadow-[0_0_16px_rgba(16,185,129,0.25)] transition-all whitespace-nowrap cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>Add Internship</span>
+            <span>{hasSavedDraft ? 'Resume Internship Draft' : 'Add Internship'}</span>
           </button>
         </div>
       </div>
@@ -366,7 +405,7 @@ export function InternshipsView() {
                             </button>
                             <button
                               type="button"
-                              onClick={() => handleDelete(item)}
+                              onClick={() => setDeleteTarget(item)}
                               aria-label={`Delete ${item.company}`}
                               className="p-1 rounded-md text-slate-400 hover:text-rose-500 cursor-pointer"
                             >
@@ -493,7 +532,7 @@ export function InternshipsView() {
                         </button>
                         <button
                           type="button"
-                          onClick={() => handleDelete(item)}
+                          onClick={() => setDeleteTarget(item)}
                           aria-label={`Delete ${item.company}`}
                           className="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 cursor-pointer"
                         >
@@ -554,6 +593,21 @@ export function InternshipsView() {
             </div>
 
             <form onSubmit={handleSave} className="p-6 space-y-4 max-h-[80vh] overflow-y-auto">
+              {!editingItem && hasSavedDraft && (
+                <div className="flex items-center justify-between gap-3 rounded-xl border border-emerald-500/25 bg-emerald-500/8 px-3 py-2 text-xs">
+                  <span className="text-emerald-700 dark:text-emerald-300">
+                    Unsaved draft preserved automatically.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleDiscardDraft}
+                    className="font-semibold text-slate-600 dark:text-slate-300 hover:text-rose-500 cursor-pointer"
+                  >
+                    Discard draft
+                  </button>
+                </div>
+              )}
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
@@ -563,7 +617,7 @@ export function InternshipsView() {
                     type="text"
                     required
                     value={form.company}
-                    onChange={(e) => setForm({ ...form, company: e.target.value })}
+                    onChange={(e) => updateFormField({ company: e.target.value })}
                     placeholder="e.g. Stripe"
                     className="w-full rounded-xl border border-slate-300 dark:border-emerald-500/25 bg-white dark:bg-[#080E11] px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                   />
@@ -576,7 +630,7 @@ export function InternshipsView() {
                     type="text"
                     required
                     value={form.role}
-                    onChange={(e) => setForm({ ...form, role: e.target.value })}
+                    onChange={(e) => updateFormField({ role: e.target.value })}
                     placeholder="e.g. Backend Engineering Intern"
                     className="w-full rounded-xl border border-slate-300 dark:border-emerald-500/25 bg-white dark:bg-[#080E11] px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                   />
@@ -591,7 +645,7 @@ export function InternshipsView() {
                   <input
                     type="text"
                     value={form.location}
-                    onChange={(e) => setForm({ ...form, location: e.target.value })}
+                    onChange={(e) => updateFormField({ location: e.target.value })}
                     className="w-full rounded-xl border border-slate-300 dark:border-emerald-500/25 bg-white dark:bg-[#080E11] px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                   />
                 </div>
@@ -601,7 +655,7 @@ export function InternshipsView() {
                   </label>
                   <select
                     value={form.work_mode}
-                    onChange={(e) => setForm({ ...form, work_mode: e.target.value as WorkMode })}
+                    onChange={(e) => updateFormField({ work_mode: e.target.value as WorkMode })}
                     className="w-full rounded-xl border border-slate-300 dark:border-emerald-500/25 bg-white dark:bg-[#080E11] px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                   >
                     {WORK_MODES.map((m) => (
@@ -618,7 +672,7 @@ export function InternshipsView() {
                   <select
                     value={form.status}
                     onChange={(e) =>
-                      setForm({ ...form, status: e.target.value as InternshipStatus })
+                      updateFormField({ status: e.target.value as InternshipStatus })
                     }
                     className="w-full rounded-xl border border-slate-300 dark:border-emerald-500/25 bg-white dark:bg-[#080E11] px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                   >
@@ -639,7 +693,7 @@ export function InternshipsView() {
                   <input
                     type="text"
                     value={form.stipend}
-                    onChange={(e) => setForm({ ...form, stipend: e.target.value })}
+                    onChange={(e) => updateFormField({ stipend: e.target.value })}
                     placeholder="e.g. ₹45,000 / mo"
                     className="w-full rounded-xl border border-slate-300 dark:border-emerald-500/25 bg-white dark:bg-[#080E11] px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                   />
@@ -651,7 +705,7 @@ export function InternshipsView() {
                   <input
                     type="date"
                     value={form.applied_date}
-                    onChange={(e) => setForm({ ...form, applied_date: e.target.value })}
+                    onChange={(e) => updateFormField({ applied_date: e.target.value })}
                     className="w-full rounded-xl border border-slate-300 dark:border-emerald-500/25 bg-white dark:bg-[#080E11] px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                   />
                 </div>
@@ -662,7 +716,7 @@ export function InternshipsView() {
                   <input
                     type="date"
                     value={form.deadline}
-                    onChange={(e) => setForm({ ...form, deadline: e.target.value })}
+                    onChange={(e) => updateFormField({ deadline: e.target.value })}
                     className="w-full rounded-xl border border-slate-300 dark:border-emerald-500/25 bg-white dark:bg-[#080E11] px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                   />
                 </div>
@@ -676,7 +730,7 @@ export function InternshipsView() {
                   <input
                     type="date"
                     value={form.start_date}
-                    onChange={(e) => setForm({ ...form, start_date: e.target.value })}
+                    onChange={(e) => updateFormField({ start_date: e.target.value })}
                     className="w-full rounded-xl border border-slate-300 dark:border-emerald-500/25 bg-white dark:bg-[#080E11] px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                   />
                 </div>
@@ -687,7 +741,7 @@ export function InternshipsView() {
                   <input
                     type="url"
                     value={form.job_url}
-                    onChange={(e) => setForm({ ...form, job_url: e.target.value })}
+                    onChange={(e) => updateFormField({ job_url: e.target.value })}
                     placeholder="https://..."
                     className="w-full rounded-xl border border-slate-300 dark:border-emerald-500/25 bg-white dark:bg-[#080E11] px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                   />
@@ -701,7 +755,7 @@ export function InternshipsView() {
                 <textarea
                   rows={3}
                   value={form.notes}
-                  onChange={(e) => setForm({ ...form, notes: e.target.value })}
+                  onChange={(e) => updateFormField({ notes: e.target.value })}
                   placeholder="Key topics covered, recruiter contacts, OA notes..."
                   className="w-full rounded-xl border border-slate-300 dark:border-emerald-500/25 bg-white dark:bg-[#080E11] px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 />
@@ -713,7 +767,7 @@ export function InternshipsView() {
                   onClick={() => setModalOpen(false)}
                   className="px-4 py-2 rounded-xl border border-slate-300 dark:border-emerald-500/25 text-xs font-medium text-slate-700 dark:text-slate-300 cursor-pointer"
                 >
-                  Cancel
+                  {editingItem ? 'Cancel' : 'Save & Close Draft'}
                 </button>
                 <button
                   type="submit"
@@ -727,6 +781,20 @@ export function InternshipsView() {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        title="Delete internship record?"
+        description={
+          deleteTarget
+            ? `This will permanently remove ${deleteTarget.company} — ${deleteTarget.role} from your pipeline.`
+            : ''
+        }
+        confirmLabel="Delete Internship"
+        loading={deleting}
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={handleConfirmDelete}
+      />
     </div>
   );
 }

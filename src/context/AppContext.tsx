@@ -30,10 +30,14 @@ interface AppContextValue {
   login: (email: string, password: string) => Promise<StudentProfile>;
   register: (payload: RegisterPayload) => Promise<StudentProfile>;
   logout: () => Promise<void>;
+  deleteAccount: (password: string) => Promise<void>;
   refreshProfile: () => Promise<void>;
   setProfileState: (profile: StudentProfile) => void;
   toggleTheme: () => Promise<void>;
   setThemeMode: (mode: ThemeMode) => Promise<void>;
+  getDraft: <T>(key: string) => T | undefined;
+  setDraft: <T>(key: string, value: T) => void;
+  clearDraft: (key: string) => void;
 }
 
 const AppContext = createContext<AppContextValue | undefined>(undefined);
@@ -42,6 +46,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [profile, setProfile] = useState<StudentProfile | null>(null);
   const [theme, setTheme] = useState<ThemeMode>('dark');
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const [drafts, setDrafts] = useState<Record<string, unknown>>({});
 
   useEffect(() => {
     const root = document.documentElement;
@@ -66,6 +71,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     },
     [dismissToast]
   );
+
+  const getDraft = useCallback(
+    <T,>(key: string): T | undefined => {
+      return drafts[key] as T | undefined;
+    },
+    [drafts]
+  );
+
+  const setDraft = useCallback(<T,>(key: string, value: T) => {
+    setDrafts((prev) => ({ ...prev, [key]: value }));
+  }, []);
+
+  const clearDraft = useCallback((key: string) => {
+    setDrafts((prev) => {
+      if (!(key in prev)) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  }, []);
 
   const login = useCallback(async (email: string, password: string) => {
     const res = await apiFetch<{ token: string; profile: StudentProfile }>('/api/auth/login', {
@@ -99,6 +124,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
     setAuthToken(null);
     setProfile(null);
+    setDrafts({});
+  }, []);
+
+  const deleteAccount = useCallback(async (password: string) => {
+    await apiFetch('/api/account', {
+      method: 'DELETE',
+      body: JSON.stringify({ password }),
+    });
+    setAuthToken(null);
+    setProfile(null);
+    setDrafts({});
   }, []);
 
   const refreshProfile = useCallback(async () => {
@@ -144,10 +180,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         login,
         register,
         logout,
+        deleteAccount,
         refreshProfile,
         setProfileState: setProfile,
         toggleTheme,
         setThemeMode,
+        getDraft,
+        setDraft,
+        clearDraft,
       }}
     >
       {children}

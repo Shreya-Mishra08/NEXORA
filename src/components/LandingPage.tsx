@@ -4,7 +4,10 @@ import {
   Award,
   Briefcase,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Code2,
+  Compass,
   Cpu,
   Database,
   Layers,
@@ -27,8 +30,11 @@ interface LandingPageProps {
 const PREVIEW_TABS = [
   {
     id: 'pipeline',
-    label: 'Kanban Pipeline',
+    label: 'Internship Pipeline',
+    stepLabel: 'Tour 1 of 4 · Internship Kanban & Deadlines',
     headline: '5 Active Applications · 1 Offer Received',
+    summary:
+      'Switch effortlessly between Kanban and searchable table views while tracking OA deadlines, stipends, and interview notes.',
     readiness: 82,
     rows: [
       { title: 'Razorpay', meta: 'Backend Engineering Intern', stat: 'Offer', date: 'Nov 28' },
@@ -39,7 +45,10 @@ const PREVIEW_TABS = [
   {
     id: 'skills',
     label: 'Skill Radar',
+    stepLabel: 'Tour 2 of 4 · Competency Radar & Mastery',
     headline: '7 Verified Skills · 72% Average Mastery',
+    summary:
+      'Update skill proficiency inline across Frontend, Backend, AI/ML, Databases, Cloud & Core CS with instant radar analytics.',
     readiness: 72,
     rows: [
       { title: 'React & TypeScript', meta: 'Frontend · Advanced', stat: '88%', date: 'Verified' },
@@ -48,9 +57,26 @@ const PREVIEW_TABS = [
     ],
   },
   {
+    id: 'certificates',
+    label: 'Certificates',
+    stepLabel: 'Tour 3 of 4 · Verified Vault & Coursework',
+    headline: '3 Credentials Stored · 49 Study Hours Logged',
+    summary:
+      'Upload PDF or image certificates to isolated account storage and track active course completion percentages.',
+    readiness: 78,
+    rows: [
+      { title: 'Meta Back-End Developer', meta: 'Coursera / Meta · META-BE-88412', stat: 'Verified', date: 'Aug 2026' },
+      { title: 'AWS Academy Cloud Foundations', meta: 'Amazon Web Services', stat: 'Verified', date: 'Sep 2026' },
+      { title: 'Production RAG & LLM Evals', meta: 'DeepLearning.AI · 8.5 / 15 hrs', stat: '55%', date: 'In Progress' },
+    ],
+  },
+  {
     id: 'ai',
     label: 'AI Career Coach',
+    stepLabel: 'Tour 4 of 4 · Personalized Gap Roadmap',
     headline: 'Target: Full-Stack AI Engineer · 76% Ready',
+    summary:
+      'Analyze your real saved skills and courses to uncover critical skill gaps, estimated hours, and phased weekly action steps.',
     readiness: 76,
     rows: [
       { title: 'Phase 1 · Weeks 1–2', meta: 'Docker & CI/CD build pipelines', stat: 'High Priority', date: '14 hrs' },
@@ -60,10 +86,13 @@ const PREVIEW_TABS = [
   },
 ] as const;
 
+type PreviewId = (typeof PREVIEW_TABS)[number]['id'];
+
 export function LandingPage({ onOpenAuth, onQuickDemoLogin, demoLoading }: LandingPageProps) {
   const { theme, toggleTheme } = useApp();
   const prefersReducedMotion = useReducedMotion();
-  const [activePreview, setActivePreview] = useState<'pipeline' | 'skills' | 'ai'>('pipeline');
+  const [activePreview, setActivePreview] = useState<PreviewId>('pipeline');
+  const [tourActive, setTourActive] = useState(false);
   const [tabHidden, setTabHidden] = useState(false);
 
   useEffect(() => {
@@ -72,8 +101,23 @@ export function LandingPage({ onOpenAuth, onQuickDemoLogin, demoLoading }: Landi
     return () => document.removeEventListener('visibilitychange', onVisibility);
   }, []);
 
-  const previewData = PREVIEW_TABS.find((t) => t.id === activePreview) ?? PREVIEW_TABS[0];
+  const currentIdx = PREVIEW_TABS.findIndex((t) => t.id === activePreview);
+  const previewData = PREVIEW_TABS[currentIdx >= 0 ? currentIdx : 0];
   const floatEnabled = !prefersReducedMotion && !tabHidden;
+
+  const handleStartProductTour = () => {
+    setTourActive(true);
+    setActivePreview('pipeline');
+    const previewEl = document.getElementById('preview');
+    if (previewEl) {
+      previewEl.scrollIntoView({ behavior: prefersReducedMotion ? 'auto' : 'smooth', block: 'start' });
+    }
+  };
+
+  const handleStepTour = (direction: 1 | -1) => {
+    const nextIdx = (currentIdx + direction + PREVIEW_TABS.length) % PREVIEW_TABS.length;
+    setActivePreview(PREVIEW_TABS[nextIdx].id);
+  };
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-[#05080A] dark:text-slate-100 transition-colors duration-200">
@@ -82,10 +126,10 @@ export function LandingPage({ onOpenAuth, onQuickDemoLogin, demoLoading }: Landi
         <div className="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between gap-8">
           <a
             href="#overview"
-            className="flex items-center gap-2.5 text-lg font-bold tracking-tight text-slate-900 dark:text-white whitespace-nowrap shrink-0"
+            className="flex items-center gap-2.5 text-lg font-extrabold tracking-tight text-slate-900 dark:text-white whitespace-nowrap shrink-0"
           >
-            <BrandOrbitalIcon className="w-6 h-6 shrink-0" />
-            <span>SkillOrbit AI</span>
+            <BrandOrbitalIcon className="w-7 h-7 shrink-0" />
+            <span className="font-display tracking-wide">NEXORA</span>
           </a>
 
           <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-slate-600 dark:text-slate-300">
@@ -99,7 +143,7 @@ export function LandingPage({ onOpenAuth, onQuickDemoLogin, demoLoading }: Landi
               href="#preview"
               className="hover:text-emerald-600 dark:hover:text-emerald-300 transition-colors whitespace-nowrap shrink-0"
             >
-              Preview
+              Product Tour
             </a>
             <a
               href="#capabilities"
@@ -149,12 +193,12 @@ export function LandingPage({ onOpenAuth, onQuickDemoLogin, demoLoading }: Landi
                   transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
                   className="space-y-4"
                 >
-                  <p className="text-xs font-medium tracking-wide text-emerald-300">
-                    Career Telemetry &amp; AI Skill Intelligence
+                  <p className="text-xs font-medium tracking-wider uppercase text-emerald-300">
+                    NEXORA · AI-Based Internship &amp; Skill Tracker
                   </p>
 
-                  <h1 className="text-[clamp(2.35rem,4.4vw,3.85rem)] font-bold leading-[1.06] tracking-tight text-white [text-wrap:balance]">
-                    Track Skills. Build Careers.{' '}
+                  <h1 className="text-[clamp(2.35rem,4.3vw,3.8rem)] font-bold leading-[1.06] tracking-tight text-white [text-wrap:balance]">
+                    Track Skills. Build Experience.{' '}
                     <span className="bg-gradient-to-r from-emerald-300 via-emerald-400 to-cyan-300 bg-clip-text text-transparent">
                       Unlock Opportunities.
                     </span>
@@ -162,8 +206,8 @@ export function LandingPage({ onOpenAuth, onQuickDemoLogin, demoLoading }: Landi
 
                   <p className="text-base sm:text-lg text-slate-300 leading-relaxed max-w-xl">
                     Manage every internship stage, benchmark technical proficiency with interactive
-                    radar analytics, store verified certificates, and receive structured AI career
-                    roadmaps built around your real goals.
+                    radar analytics, store verified certificates, and receive personalized AI career
+                    roadmaps grounded in your real progress.
                   </p>
                 </motion.div>
 
@@ -185,11 +229,11 @@ export function LandingPage({ onOpenAuth, onQuickDemoLogin, demoLoading }: Landi
 
                     <button
                       type="button"
-                      onClick={onQuickDemoLogin}
-                      disabled={demoLoading}
-                      className="inline-flex items-center gap-2 px-5 py-3.5 rounded-xl text-sm font-semibold border border-emerald-500/35 bg-[#0B1215] text-emerald-100 hover:border-emerald-400/70 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+                      onClick={handleStartProductTour}
+                      className="inline-flex items-center gap-2 px-5 py-3.5 rounded-xl text-sm font-semibold border border-emerald-500/35 bg-[#0B1215] text-emerald-100 hover:border-emerald-400/70 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                     >
-                      <span>{demoLoading ? 'Launching Demo...' : 'Launch Demo Student'}</span>
+                      <Compass className="w-4 h-4 text-emerald-400" />
+                      <span>Product Tour</span>
                     </button>
 
                     <button
@@ -202,17 +246,26 @@ export function LandingPage({ onOpenAuth, onQuickDemoLogin, demoLoading }: Landi
                     </button>
                   </div>
 
-                  <p className="text-xs text-slate-400 font-mono">
-                    Demo access: aarav.sharma@skillorbit.edu · Persistent SQLite storage &amp; AI roadmap engine
-                  </p>
+                  <div className="flex flex-wrap items-center gap-3 text-xs text-slate-400">
+                    <button
+                      type="button"
+                      onClick={onQuickDemoLogin}
+                      disabled={demoLoading}
+                      className="font-semibold text-emerald-300 hover:text-cyan-300 underline underline-offset-4 cursor-pointer disabled:opacity-60"
+                    >
+                      {demoLoading ? 'Launching Demo Workspace...' : 'Explore Live Demo Student'}
+                    </button>
+                    <span aria-hidden="true">·</span>
+                    <span>Guided onboarding, isolated accounts &amp; real AI career diagnostics</span>
+                  </div>
                 </motion.div>
               </div>
 
               {/* Right 3D Orbital Rings + Particle Globe + Floating Skill Icons */}
-              <div className="lg:col-span-6 relative h-[400px] sm:h-[470px] lg:h-[520px] flex items-center justify-center">
+              <div className="lg:col-span-6 relative h-[390px] sm:h-[470px] lg:h-[520px] flex items-center justify-center">
                 <OrbitalGlobeCanvas className="w-full h-full" />
 
-                {/* Floating Java Icon (top-left periphery) */}
+                {/* Floating Java Icon */}
                 <motion.div
                   animate={floatEnabled ? { y: [-6, 6, -6] } : undefined}
                   transition={{ duration: 6, repeat: Infinity, ease: 'easeInOut' }}
@@ -222,7 +275,7 @@ export function LandingPage({ onOpenAuth, onQuickDemoLogin, demoLoading }: Landi
                   <span className="font-mono text-xs font-medium text-slate-100">Java</span>
                 </motion.div>
 
-                {/* Floating Python Icon (top-right periphery) */}
+                {/* Floating Python Icon */}
                 <motion.div
                   animate={floatEnabled ? { y: [6, -6, 6] } : undefined}
                   transition={{ duration: 6.8, repeat: Infinity, ease: 'easeInOut' }}
@@ -232,7 +285,7 @@ export function LandingPage({ onOpenAuth, onQuickDemoLogin, demoLoading }: Landi
                   <span className="font-mono text-xs font-medium text-slate-100">Python</span>
                 </motion.div>
 
-                {/* Floating React Icon (bottom-left periphery) */}
+                {/* Floating React Icon */}
                 <motion.div
                   animate={floatEnabled ? { y: [5, -7, 5] } : undefined}
                   transition={{ duration: 7.4, repeat: Infinity, ease: 'easeInOut' }}
@@ -242,7 +295,7 @@ export function LandingPage({ onOpenAuth, onQuickDemoLogin, demoLoading }: Landi
                   <span className="font-mono text-xs font-medium text-slate-100">React</span>
                 </motion.div>
 
-                {/* Floating SQL Icon (bottom-right periphery) */}
+                {/* Floating SQL Icon */}
                 <motion.div
                   animate={floatEnabled ? { y: [-7, 5, -7] } : undefined}
                   transition={{ duration: 6.4, repeat: Infinity, ease: 'easeInOut' }}
@@ -256,22 +309,22 @@ export function LandingPage({ onOpenAuth, onQuickDemoLogin, demoLoading }: Landi
           </div>
         </section>
 
-        {/* Animated Interactive Dashboard Preview */}
+        {/* Interactive Product Tour & Dashboard Preview */}
         <section
           id="preview"
-          className="max-w-7xl mx-auto px-6 py-16 border-t border-slate-200/80 dark:border-emerald-500/15"
+          className="max-w-7xl mx-auto px-6 py-16 border-t border-slate-200/80 dark:border-emerald-500/15 scroll-mt-16"
         >
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-8">
             <div className="max-w-xl space-y-2">
               <p className="text-xs font-medium text-emerald-600 dark:text-emerald-400">
-                Interactive Platform Preview
+                {tourActive ? previewData.stepLabel : 'Interactive Product Tour'}
               </p>
               <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white [text-wrap:balance]">
                 One unified command center for applications, skill mastery, and AI coaching.
               </h2>
             </div>
 
-            <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-200/70 dark:bg-[#0B1215] border border-slate-300/60 dark:border-emerald-500/20 w-fit">
+            <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-slate-200/70 dark:bg-[#0B1215] border border-slate-300/60 dark:border-emerald-500/20 w-fit">
               {PREVIEW_TABS.map((tab) => (
                 <button
                   key={tab.id}
@@ -295,21 +348,42 @@ export function LandingPage({ onOpenAuth, onQuickDemoLogin, demoLoading }: Landi
                 value={previewData.readiness}
                 size={96}
                 strokeWidth={8}
-                label="Telemetry Readiness"
+                label="Readiness Index"
                 sublabel={previewData.headline}
               />
               <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                Every metric inside your student workspace updates live from database-backed
-                internships, skill assessments, and verified certificates.
+                {previewData.summary}
               </p>
-              <button
-                type="button"
-                onClick={onQuickDemoLogin}
-                className="inline-flex items-center gap-2 text-xs font-semibold text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer"
-              >
-                <span>Inspect Live Workspace</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="inline-flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => handleStepTour(-1)}
+                    aria-label="Previous tour stop"
+                    className="p-2 rounded-lg border border-slate-300 dark:border-emerald-500/25 text-slate-600 dark:text-slate-300 hover:border-emerald-400/60 cursor-pointer"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleStepTour(1)}
+                    aria-label="Next tour stop"
+                    className="p-2 rounded-lg border border-slate-300 dark:border-emerald-500/25 text-slate-600 dark:text-slate-300 hover:border-emerald-400/60 cursor-pointer"
+                  >
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={onQuickDemoLogin}
+                  disabled={demoLoading}
+                  className="inline-flex items-center gap-2 text-xs font-semibold text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer disabled:opacity-60"
+                >
+                  <span>{demoLoading ? 'Loading Demo...' : 'Inspect Live Demo'}</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
 
             <motion.div
@@ -349,14 +423,14 @@ export function LandingPage({ onOpenAuth, onQuickDemoLogin, demoLoading }: Landi
         {/* Capabilities Bento Grid */}
         <section
           id="capabilities"
-          className="max-w-7xl mx-auto px-6 py-16 border-t border-slate-200/80 dark:border-emerald-500/15"
+          className="max-w-7xl mx-auto px-6 py-16 border-t border-slate-200/80 dark:border-emerald-500/15 scroll-mt-16"
         >
           <div className="max-w-2xl mb-10">
             <p className="text-xs font-medium text-emerald-600 dark:text-emerald-400 mb-2">
               Core Platform Modules
             </p>
             <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white [text-wrap:balance]">
-              Engineered for serious placement preparation and skill visibility.
+              Engineered for serious placement preparation and skill clarity.
             </h2>
           </div>
 
@@ -407,8 +481,8 @@ export function LandingPage({ onOpenAuth, onQuickDemoLogin, demoLoading }: Landi
                   Visualize domain balance in real time
                 </h3>
                 <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                  Adjust proficiency sliders across Frontend, Backend, AI/ML, Databases, Cloud, and
-                  Core CS and watch your radar chart respond immediately.
+                  Adjust proficiency sliders and edit details inline across Frontend, Backend, AI/ML,
+                  Databases, Cloud, and Core CS while your radar chart updates live.
                 </p>
               </div>
               <div className="space-y-2.5 pt-3 border-t border-slate-200 dark:border-emerald-500/15">
@@ -446,7 +520,7 @@ export function LandingPage({ onOpenAuth, onQuickDemoLogin, demoLoading }: Landi
                 </h3>
                 <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
                   Upload PDF or image certificates directly to your private vault and track active
-                  course progress percentages.
+                  course completion percentages.
                 </p>
               </div>
               <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400 pt-3 border-t border-slate-200 dark:border-emerald-500/15">
@@ -465,8 +539,8 @@ export function LandingPage({ onOpenAuth, onQuickDemoLogin, demoLoading }: Landi
                   Structured gap analysis &amp; personalized learning roadmaps
                 </h3>
                 <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed max-w-2xl">
-                  The server sends only your target role, branch, skills, and course progress to
-                  Gemini to compute readiness scores, missing competencies, and phased weekly
+                  The server sends only your target role, branch, skills, and course progress to the
+                  AI coach to compute readiness scores, missing competencies, and phased weekly
                   action steps—with a deterministic rule-based fallback if the AI service is offline.
                 </p>
               </div>
@@ -491,20 +565,20 @@ export function LandingPage({ onOpenAuth, onQuickDemoLogin, demoLoading }: Landi
         {/* Workflow Section */}
         <section
           id="workflow"
-          className="max-w-7xl mx-auto px-6 py-16 border-t border-slate-200/80 dark:border-emerald-500/15"
+          className="max-w-7xl mx-auto px-6 py-16 border-t border-slate-200/80 dark:border-emerald-500/15 scroll-mt-16"
         >
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             {[
               {
-                step: '01. Log Profile & Core Skills',
-                desc: 'Create an authenticated student workspace, set your target engineering role, and map your current technical proficiency.',
+                step: '01. Guided Onboarding & Goal Setup',
+                desc: 'Create an authenticated NEXORA workspace, pick your target career track, and seed your baseline skills in under a minute.',
               },
               {
                 step: '02. Manage Internships & Proof',
                 desc: 'Track applications across the Kanban board, monitor upcoming deadlines, and upload verified course certificates.',
               },
               {
-                step: '03. Execute AI Roadmaps',
+                step: '03. Execute AI Career Roadmaps',
                 desc: 'Generate structured skill-gap reports and add prioritized skills straight into your tracker to measure readiness.',
               },
             ].map((item) => (
@@ -526,8 +600,8 @@ export function LandingPage({ onOpenAuth, onQuickDemoLogin, demoLoading }: Landi
       <footer className="border-t border-slate-200 dark:border-emerald-500/15 py-8">
         <div className="max-w-7xl mx-auto px-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500 dark:text-slate-400">
           <div className="flex items-center gap-2">
-            <BrandOrbitalIcon className="w-4 h-4" />
-            <span>SkillOrbit AI · Internship &amp; Skill Tracker</span>
+            <BrandOrbitalIcon className="w-5 h-5" />
+            <span>NEXORA · AI-Based Internship &amp; Skill Tracker</span>
           </div>
           <div className="flex items-center gap-5">
             <a

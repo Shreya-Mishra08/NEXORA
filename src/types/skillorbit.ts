@@ -39,6 +39,7 @@ export interface StudentProfile {
   theme_preference: ThemeMode;
   email_reminders: boolean;
   weekly_digest: boolean;
+  onboarding_completed: boolean;
   avatar_url: string;
   updated_at: string;
 }

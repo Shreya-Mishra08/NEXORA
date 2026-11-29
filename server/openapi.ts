@@ -2,12 +2,12 @@ export function buildOpenApiSpec(baseUrl: string) {
   return {
     openapi: '3.0.3',
     info: {
-      title: 'SkillOrbit AI REST API',
-      version: '1.0.0',
+      title: 'NEXORA REST API',
+      version: '1.1.0',
       description:
-        'AI-Based Internship & Skill Tracker REST API supporting authentication, student profiles, internships, skills, certificates with file uploads, learning progress, and Gemini-powered career recommendations.',
+        'NEXORA — AI-Based Internship & Skill Tracker REST API supporting authentication, password recovery, guided onboarding, student profiles, internships, skills, certificates with file uploads, learning progress, and Gemini-powered career recommendations.',
     },
-    servers: [{ url: baseUrl || 'http://localhost:3000', description: 'SkillOrbit API Server' }],
+    servers: [{ url: baseUrl || 'http://localhost:3000', description: 'NEXORA API Server' }],
     components: {
       securitySchemes: {
         BearerAuth: {
@@ -40,6 +40,43 @@ export function buildOpenApiSpec(baseUrl: string) {
           tags: ['Authentication'],
           summary: 'Retrieve current authenticated student profile',
           responses: { '200': { description: 'Current student profile' } },
+        },
+      },
+      '/api/auth/forgot-password': {
+        post: {
+          tags: ['Authentication'],
+          summary: 'Issue a timed 6-digit password recovery code',
+          security: [],
+          responses: { '200': { description: 'Recovery request accepted' } },
+        },
+      },
+      '/api/auth/reset-password': {
+        post: {
+          tags: ['Authentication'],
+          summary: 'Reset password using verified 6-digit recovery code',
+          security: [],
+          responses: { '200': { description: 'Password reset succeeded' } },
+        },
+      },
+      '/api/auth/change-password': {
+        post: {
+          tags: ['Authentication'],
+          summary: 'Change authenticated student password',
+          responses: { '200': { description: 'Password updated' } },
+        },
+      },
+      '/api/onboarding/complete': {
+        post: {
+          tags: ['Onboarding'],
+          summary: 'Save guided onboarding career goal, starter skills, and optional first internship',
+          responses: { '200': { description: 'Onboarding completed' } },
+        },
+      },
+      '/api/account': {
+        delete: {
+          tags: ['Account'],
+          summary: 'Permanently delete authenticated student account and uploaded files',
+          responses: { '200': { description: 'Account deleted' } },
         },
       },
       '/api/dashboard/summary': {
@@ -162,9 +199,9 @@ export function buildPostmanCollection(baseUrl: string) {
   const url = baseUrl || 'http://localhost:3000';
   return {
     info: {
-      name: 'SkillOrbit AI API Collection',
+      name: 'NEXORA API Collection',
       schema: 'https://schema.getpostman.com/json/collection/v2.1.0/collection.json',
-      description: 'Postman collection for testing SkillOrbit AI endpoints.',
+      description: 'Postman collection for testing NEXORA AI-Based Internship & Skill Tracker endpoints.',
     },
     variable: [
       { key: 'baseUrl', value: url },

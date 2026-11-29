@@ -6,13 +6,14 @@ import { CertificatesLearningView } from './components/CertificatesLearningView'
 import { DashboardView } from './components/DashboardView';
 import { InternshipsView } from './components/InternshipsView';
 import { LandingPage } from './components/LandingPage';
+import { OnboardingView } from './components/OnboardingView';
 import { ProfileSettingsView } from './components/ProfileSettingsView';
 import { SkillsView } from './components/SkillsView';
 import { ToastContainer } from './components/ToastContainer';
 import { WorkspaceLayout, type WorkspaceTab } from './components/WorkspaceLayout';
 
-function SkillOrbitRouter() {
-  const { isAuthenticated, login, addToast } = useApp();
+function NexoraRouter() {
+  const { isAuthenticated, profile, login, addToast } = useApp();
   const [authScreenMode, setAuthScreenMode] = useState<'landing' | 'login' | 'register'>('landing');
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('dashboard');
   const [demoLoading, setDemoLoading] = useState(false);
@@ -48,6 +49,10 @@ function SkillOrbitRouter() {
     );
   }
 
+  if (profile && !profile.onboarding_completed) {
+    return <OnboardingView />;
+  }
+
   return (
     <WorkspaceLayout activeTab={activeTab} onSelectTab={setActiveTab}>
       {activeTab === 'dashboard' && <DashboardView onNavigate={setActiveTab} />}
@@ -63,7 +68,7 @@ function SkillOrbitRouter() {
 export default function App() {
   return (
     <AppProvider>
-      <SkillOrbitRouter />
+      <NexoraRouter />
       <ToastContainer />
     </AppProvider>
   );

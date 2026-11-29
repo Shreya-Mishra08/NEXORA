@@ -249,7 +249,7 @@ export function generateRuleBasedRecommendation(
         secondaryFocus.length > 0 ? secondaryFocus : ['End-to-End Integration & Deployment'],
       action_steps: [
         'Ship one end-to-end project demonstrating authenticated APIs, relational data, and tests.',
-        'Attach verified project links and certificates to your SkillOrbit profile.',
+        'Attach verified project links and certificates to your NEXORA profile.',
       ],
     },
     {

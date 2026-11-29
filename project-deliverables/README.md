@@ -1,4 +1,4 @@
-# SkillOrbit AI — AI-Based Internship & Skill Tracker
+# NEXORA — AI-Based Internship & Skill Tracker
 
 Complete college minor project deliverables covering both:
 1. **Live Interactive Full-Stack Application** (root directory: React + TypeScript + Tailwind CSS + Recharts + Express + SQLite + `@google/genai`), running directly on port `3000`.

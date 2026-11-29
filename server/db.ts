@@ -153,7 +153,24 @@ export function initDatabase(): void {
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       FOREIGN KEY (student_id) REFERENCES student_profiles(id) ON DELETE CASCADE
     );
+
+    CREATE TABLE IF NOT EXISTS password_reset_tokens (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      token_hash TEXT NOT NULL,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      expires_at TEXT NOT NULL,
+      used_at TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
   `);
+
+  // Non-destructive migration for existing databases: add onboarding_completed if missing
+  const profileCols = db.prepare(`PRAGMA table_info(student_profiles)`).all() as { name: string }[];
+  if (!profileCols.some((c) => c.name === 'onboarding_completed')) {
+    db.exec(`ALTER TABLE student_profiles ADD COLUMN onboarding_completed INTEGER NOT NULL DEFAULT 1;`);
+  }
 
   seedDemoAccountIfNeeded();
 }

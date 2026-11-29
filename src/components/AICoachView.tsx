@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  Check,
   CheckCircle2,
   Cpu,
   History,
@@ -10,7 +11,7 @@ import {
 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { useApp } from '../context/AppContext';
-import type { AIRecommendation, RecommendedSkillItem } from '../types/skillorbit';
+import type { AIRecommendation, RecommendedSkillItem, Skill } from '../types/skillorbit';
 import { AnimatedProgressRing } from './AnimatedProgressRing';
 
 export function AICoachView() {
@@ -20,15 +21,20 @@ export function AICoachView() {
   const [customGoal, setCustomGoal] = useState(profile?.career_goal || '');
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
+  const [trackedNames, setTrackedNames] = useState<Set<string>>(new Set());
 
   const loadHistory = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await apiFetch<{ items: AIRecommendation[] }>('/api/ai/recommendations');
-      setHistory(res.items);
-      if (res.items.length > 0) {
-        setSelectedId((prev) => prev ?? res.items[0].id);
+      const [recRes, skillsRes] = await Promise.all([
+        apiFetch<{ items: AIRecommendation[] }>('/api/ai/recommendations'),
+        apiFetch<{ items: Skill[] }>('/api/skills'),
+      ]);
+      setHistory(recRes.items);
+      if (recRes.items.length > 0) {
+        setSelectedId((prev) => prev ?? recRes.items[0].id);
       }
+      setTrackedNames(new Set(skillsRes.items.map((s) => s.name.toLowerCase())));
     } catch (err) {
       addToast('error', 'Failed to load AI history', err instanceof Error ? err.message : undefined);
     } finally {
@@ -68,6 +74,10 @@ export function AICoachView() {
   };
 
   const handleAddRecommendedSkill = async (rec: RecommendedSkillItem) => {
+    if (trackedNames.has(rec.name.toLowerCase())) {
+      addToast('info', 'Already tracked', `${rec.name} is already in your Skill Tracker.`);
+      return;
+    }
     try {
       await apiFetch('/api/skills', {
         method: 'POST',
@@ -79,6 +89,7 @@ export function AICoachView() {
           notes: rec.reasoning,
         }),
       });
+      setTrackedNames((prev) => new Set(prev).add(rec.name.toLowerCase()));
       addToast('success', 'Added to Skill Tracker', `${rec.name} (${rec.category})`);
     } catch (err) {
       addToast('error', 'Could not add skill', err instanceof Error ? err.message : undefined);
@@ -221,38 +232,55 @@ export function AICoachView() {
                 Prioritized Skills to Learn
               </h3>
               <div className="space-y-3">
-                {activeRec.recommended_skills.map((rec) => (
-                  <div
-                    key={rec.name}
-                    className="rounded-xl border border-slate-200 dark:border-emerald-500/15 bg-slate-50/70 dark:bg-[#070C0E] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-                  >
-                    <div className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-2 text-xs">
-                        <span className="text-sm font-semibold text-slate-900 dark:text-white">
-                          {rec.name}
-                        </span>
-                        <span className="text-slate-500 dark:text-slate-400">
-                          {rec.category} · {rec.priority} Priority ·{' '}
-                          <span className="font-mono tabular-nums">{rec.estimated_hours}h</span>
-                        </span>
-                      </div>
-                      <p className="text-xs text-slate-600 dark:text-slate-400">{rec.reasoning}</p>
-                      {rec.resources.length > 0 && (
-                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                          Suggested resources: {rec.resources.join(', ')}
-                        </p>
-                      )}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleAddRecommendedSkill(rec)}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 dark:border-emerald-500/25 bg-white dark:bg-[#0B1215] text-xs font-medium text-slate-800 dark:text-emerald-200 hover:border-emerald-400/60 shrink-0 whitespace-nowrap cursor-pointer"
+                {activeRec.recommended_skills.map((rec) => {
+                  const isTracked = trackedNames.has(rec.name.toLowerCase());
+                  return (
+                    <div
+                      key={rec.name}
+                      className="rounded-xl border border-slate-200 dark:border-emerald-500/15 bg-slate-50/70 dark:bg-[#070C0E] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
                     >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>Track Skill</span>
-                    </button>
-                  </div>
-                ))}
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                          <span className="text-sm font-semibold text-slate-900 dark:text-white">
+                            {rec.name}
+                          </span>
+                          <span className="text-slate-500 dark:text-slate-400">
+                            {rec.category} · {rec.priority} Priority ·{' '}
+                            <span className="font-mono tabular-nums">{rec.estimated_hours}h</span>
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-600 dark:text-slate-400">{rec.reasoning}</p>
+                        {rec.resources.length > 0 && (
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                            Suggested resources: {rec.resources.join(', ')}
+                          </p>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleAddRecommendedSkill(rec)}
+                        disabled={isTracked}
+                        className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-medium shrink-0 whitespace-nowrap transition-colors ${
+                          isTracked
+                            ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300 cursor-default'
+                            : 'border-slate-300 dark:border-emerald-500/25 bg-white dark:bg-[#0B1215] text-slate-800 dark:text-emerald-200 hover:border-emerald-400/60 cursor-pointer'
+                        }`}
+                      >
+                        {isTracked ? (
+                          <>
+                            <Check className="w-3.5 h-3.5" />
+                            <span>Tracked</span>
+                          </>
+                        ) : (
+                          <>
+                            <Plus className="w-3.5 h-3.5" />
+                            <span>Track Skill</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
             </div>
 

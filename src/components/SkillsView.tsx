@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Plus, Search, Trash2, X } from 'lucide-react';
+import { Check, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import {
   Bar,
   BarChart,
@@ -16,6 +16,7 @@ import {
 } from 'recharts';
 import { apiFetch } from '../lib/api';
 import { useApp } from '../context/AppContext';
+import { ConfirmDialog } from './ConfirmDialog';
 import type { Skill, SkillCategory, SkillLevel } from '../types/skillorbit';
 
 const CATEGORIES: ('All' | SkillCategory)[] = [
@@ -39,20 +40,62 @@ const DOMAIN_CATEGORIES: SkillCategory[] = [
 
 const LEVELS: SkillLevel[] = ['Beginner', 'Intermediate', 'Advanced'];
 
+interface SkillDraftState {
+  name: string;
+  category: SkillCategory;
+  level: SkillLevel;
+  progress: number;
+  notes: string;
+}
+
+const EMPTY_SKILL_DRAFT: SkillDraftState = {
+  name: '',
+  category: 'Backend',
+  level: 'Intermediate',
+  progress: 50,
+  notes: '',
+};
+
 export function SkillsView() {
-  const { addToast, theme } = useApp();
+  const { addToast, theme, getDraft, setDraft, clearDraft } = useApp();
   const [skills, setSkills] = useState<Skill[]>([]);
   const [loading, setLoading] = useState(true);
   const [categoryFilter, setCategoryFilter] = useState<'All' | SkillCategory>('All');
   const [search, setSearch] = useState('');
 
   const [modalOpen, setModalOpen] = useState(false);
-  const [name, setName] = useState('');
-  const [category, setCategory] = useState<SkillCategory>('Backend');
-  const [level, setLevel] = useState<SkillLevel>('Intermediate');
-  const [progress, setProgress] = useState(50);
-  const [notes, setNotes] = useState('');
+  const savedDraft = getDraft<SkillDraftState>('skill-create');
+  const [draftForm, setDraftForm] = useState<SkillDraftState>(savedDraft ?? EMPTY_SKILL_DRAFT);
   const [saving, setSaving] = useState(false);
+
+  // Inline Edit state
+  const [editingSkillId, setEditingSkillId] = useState<number | null>(null);
+  const [inlineName, setInlineName] = useState('');
+  const [inlineCategory, setInlineCategory] = useState<SkillCategory>('Backend');
+  const [inlineNotes, setInlineNotes] = useState('');
+  const [savingInline, setSavingInline] = useState(false);
+
+  // Delete confirmation state
+  const [deleteTarget, setDeleteTarget] = useState<Skill | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const hasSavedDraft = Boolean(
+    savedDraft && (savedDraft.name.trim() || savedDraft.notes.trim())
+  );
+
+  const updateDraftForm = (patch: Partial<SkillDraftState>) => {
+    setDraftForm((prev) => {
+      const next = { ...prev, ...patch };
+      setDraft('skill-create', next);
+      return next;
+    });
+  };
+
+  const handleDiscardDraft = () => {
+    clearDraft('skill-create');
+    setDraftForm(EMPTY_SKILL_DRAFT);
+    addToast('info', 'Skill draft discarded');
+  };
 
   const loadSkills = useCallback(async () => {
     setLoading(true);
@@ -75,7 +118,7 @@ export function SkillsView() {
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) {
+    if (!draftForm.name.trim()) {
       addToast('error', 'Skill name is required');
       return;
     }
@@ -84,18 +127,17 @@ export function SkillsView() {
       await apiFetch('/api/skills', {
         method: 'POST',
         body: JSON.stringify({
-          name: name.trim(),
-          category,
-          level,
-          progress,
-          notes: notes.trim(),
+          name: draftForm.name.trim(),
+          category: draftForm.category,
+          level: draftForm.level,
+          progress: draftForm.progress,
+          notes: draftForm.notes.trim(),
         }),
       });
-      addToast('success', 'Skill added', `${name.trim()} (${level})`);
+      addToast('success', 'Skill added', `${draftForm.name.trim()} (${draftForm.level})`);
+      clearDraft('skill-create');
+      setDraftForm(EMPTY_SKILL_DRAFT);
       setModalOpen(false);
-      setName('');
-      setNotes('');
-      setProgress(50);
       await loadSkills();
     } catch (err) {
       addToast('error', 'Could not add skill', err instanceof Error ? err.message : undefined);
@@ -106,7 +148,7 @@ export function SkillsView() {
 
   const handleUpdateSkill = async (
     skill: Skill,
-    patch: Partial<Pick<Skill, 'level' | 'progress'>>
+    patch: Partial<Pick<Skill, 'name' | 'category' | 'notes' | 'level' | 'progress'>>
   ) => {
     try {
       const res = await apiFetch<{ item: Skill }>(`/api/skills/${skill.id}`, {
@@ -114,19 +156,46 @@ export function SkillsView() {
         body: JSON.stringify(patch),
       });
       setSkills((prev) => prev.map((s) => (s.id === skill.id ? res.item : s)));
-      addToast('success', `Updated ${skill.name}`);
+      addToast('success', `Updated ${res.item.name}`);
     } catch (err) {
       addToast('error', 'Update failed', err instanceof Error ? err.message : undefined);
     }
   };
 
-  const handleDelete = async (skill: Skill) => {
+  const startInlineEdit = (skill: Skill) => {
+    setEditingSkillId(skill.id);
+    setInlineName(skill.name);
+    setInlineCategory(skill.category);
+    setInlineNotes(skill.notes || '');
+  };
+
+  const saveInlineEdit = async (skill: Skill) => {
+    if (!inlineName.trim()) {
+      addToast('error', 'Skill name cannot be empty');
+      return;
+    }
+    setSavingInline(true);
+    await handleUpdateSkill(skill, {
+      name: inlineName.trim(),
+      category: inlineCategory,
+      notes: inlineNotes.trim(),
+    });
+    setSavingInline(false);
+    setEditingSkillId(null);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
     try {
-      await apiFetch(`/api/skills/${skill.id}`, { method: 'DELETE' });
-      setSkills((prev) => prev.filter((s) => s.id !== skill.id));
-      addToast('info', 'Skill removed', skill.name);
+      await apiFetch(`/api/skills/${deleteTarget.id}`, { method: 'DELETE' });
+      setSkills((prev) => prev.filter((s) => s.id !== deleteTarget.id));
+      addToast('info', 'Skill removed', deleteTarget.name);
+      setDeleteTarget(null);
     } catch (err) {
       addToast('error', 'Delete failed', err instanceof Error ? err.message : undefined);
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -167,11 +236,15 @@ export function SkillsView() {
           </div>
           <button
             type="button"
-            onClick={() => setModalOpen(true)}
+            onClick={() => {
+              const latest = getDraft<SkillDraftState>('skill-create');
+              if (latest) setDraftForm(latest);
+              setModalOpen(true);
+            }}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-slate-950 bg-gradient-to-r from-emerald-400 to-cyan-400 hover:from-emerald-300 hover:to-cyan-300 shadow-[0_0_16px_rgba(16,185,129,0.25)] whitespace-nowrap cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>Add Skill</span>
+            <span>{hasSavedDraft ? 'Resume Skill Draft' : 'Add Skill'}</span>
           </button>
         </div>
       </div>
@@ -302,87 +375,151 @@ export function SkillsView() {
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {skills.map((skill) => (
-            <div
-              key={skill.id}
-              className="rounded-2xl border border-slate-200 dark:border-emerald-500/20 bg-white dark:bg-[#0B1215] p-5 space-y-4 hover:border-emerald-400/45 transition-colors"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <h3 className="text-base font-semibold text-slate-900 dark:text-white truncate">
-                    {skill.name}
-                  </h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    {skill.category} · Target weight {skill.target_role_weight}%
-                  </p>
-                </div>
+          {skills.map((skill) => {
+            const isInlineEditing = editingSkillId === skill.id;
+            return (
+              <div
+                key={skill.id}
+                className="rounded-2xl border border-slate-200 dark:border-emerald-500/20 bg-white dark:bg-[#0B1215] p-5 space-y-4 hover:border-emerald-400/45 transition-colors"
+              >
+                {isInlineEditing ? (
+                  <div className="space-y-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <input
+                        type="text"
+                        value={inlineName}
+                        onChange={(e) => setInlineName(e.target.value)}
+                        aria-label="Edit skill name"
+                        className="rounded-xl border border-emerald-500/35 bg-slate-50 dark:bg-[#070C0E] px-3 py-1.5 text-sm font-semibold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                      />
+                      <select
+                        value={inlineCategory}
+                        onChange={(e) => setInlineCategory(e.target.value as SkillCategory)}
+                        aria-label="Edit skill category"
+                        className="rounded-xl border border-emerald-500/35 bg-slate-50 dark:bg-[#070C0E] px-3 py-1.5 text-xs text-slate-800 dark:text-slate-100"
+                      >
+                        {DOMAIN_CATEGORIES.map((c) => (
+                          <option key={c} value={c}>
+                            {c}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <textarea
+                      rows={2}
+                      value={inlineNotes}
+                      onChange={(e) => setInlineNotes(e.target.value)}
+                      placeholder="Projects or concepts practiced..."
+                      aria-label="Edit skill notes"
+                      className="w-full rounded-xl border border-emerald-500/30 bg-slate-50 dark:bg-[#070C0E] px-3 py-1.5 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    />
+                    <div className="flex items-center justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setEditingSkillId(null)}
+                        disabled={savingInline}
+                        className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-emerald-500/20 text-xs text-slate-600 dark:text-slate-300 cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => saveInlineEdit(skill)}
+                        disabled={savingInline}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-400 text-slate-950 text-xs font-bold cursor-pointer disabled:opacity-60"
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                        <span>{savingInline ? 'Saving...' : 'Save'}</span>
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <h3 className="text-base font-semibold text-slate-900 dark:text-white truncate">
+                        {skill.name}
+                      </h3>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                        {skill.category} · Target weight {skill.target_role_weight}%
+                      </p>
+                    </div>
 
-                <div className="flex items-center gap-2 shrink-0">
-                  <select
-                    value={skill.level}
-                    onChange={(e) =>
-                      handleUpdateSkill(skill, { level: e.target.value as SkillLevel })
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <select
+                        value={skill.level}
+                        onChange={(e) =>
+                          handleUpdateSkill(skill, { level: e.target.value as SkillLevel })
+                        }
+                        aria-label={`Level for ${skill.name}`}
+                        className="rounded-lg border border-slate-200 dark:border-emerald-500/25 bg-slate-50 dark:bg-[#070C0E] px-2.5 py-1 text-xs font-medium text-slate-800 dark:text-emerald-200 cursor-pointer"
+                      >
+                        {LEVELS.map((lvl) => (
+                          <option key={lvl} value={lvl}>
+                            {lvl}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => startInlineEdit(skill)}
+                        aria-label={`Edit ${skill.name}`}
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-emerald-500 cursor-pointer"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDeleteTarget(skill)}
+                        aria-label={`Delete ${skill.name}`}
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-slate-500 dark:text-slate-400">Proficiency</span>
+                    <span className="font-mono font-semibold text-emerald-600 dark:text-emerald-300 tabular-nums">
+                      {skill.progress}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={skill.progress}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      setSkills((prev) =>
+                        prev.map((s) => (s.id === skill.id ? { ...s, progress: val } : s))
+                      );
+                    }}
+                    onMouseUp={(e) =>
+                      handleUpdateSkill(skill, {
+                        progress: Number((e.target as HTMLInputElement).value),
+                      })
                     }
-                    aria-label={`Level for ${skill.name}`}
-                    className="rounded-lg border border-slate-200 dark:border-emerald-500/25 bg-slate-50 dark:bg-[#070C0E] px-2.5 py-1 text-xs font-medium text-slate-800 dark:text-emerald-200 cursor-pointer"
-                  >
-                    {LEVELS.map((lvl) => (
-                      <option key={lvl} value={lvl}>
-                        {lvl}
-                      </option>
-                    ))}
-                  </select>
-                  <button
-                    type="button"
-                    onClick={() => handleDelete(skill)}
-                    aria-label={`Delete ${skill.name}`}
-                    className="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                    onTouchEnd={(e) =>
+                      handleUpdateSkill(skill, {
+                        progress: Number((e.target as HTMLInputElement).value),
+                      })
+                    }
+                    aria-label={`Proficiency percentage for ${skill.name}`}
+                    className="w-full accent-emerald-500 cursor-pointer"
+                  />
                 </div>
-              </div>
 
-              <div className="space-y-2">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="text-slate-500 dark:text-slate-400">Proficiency</span>
-                  <span className="font-mono font-semibold text-emerald-600 dark:text-emerald-300 tabular-nums">
-                    {skill.progress}%
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={100}
-                  value={skill.progress}
-                  onChange={(e) => {
-                    const val = Number(e.target.value);
-                    setSkills((prev) =>
-                      prev.map((s) => (s.id === skill.id ? { ...s, progress: val } : s))
-                    );
-                  }}
-                  onMouseUp={(e) =>
-                    handleUpdateSkill(skill, {
-                      progress: Number((e.target as HTMLInputElement).value),
-                    })
-                  }
-                  onTouchEnd={(e) =>
-                    handleUpdateSkill(skill, {
-                      progress: Number((e.target as HTMLInputElement).value),
-                    })
-                  }
-                  aria-label={`Proficiency percentage for ${skill.name}`}
-                  className="w-full accent-emerald-500 cursor-pointer"
-                />
+                {!isInlineEditing && skill.notes && (
+                  <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                    {skill.notes}
+                  </p>
+                )}
               </div>
-
-              {skill.notes && (
-                <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                  {skill.notes}
-                </p>
-              )}
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
@@ -402,6 +539,21 @@ export function SkillsView() {
             </div>
 
             <form onSubmit={handleCreate} className="p-6 space-y-4">
+              {hasSavedDraft && (
+                <div className="flex items-center justify-between gap-3 rounded-xl border border-emerald-500/25 bg-emerald-500/8 px-3 py-2 text-xs">
+                  <span className="text-emerald-700 dark:text-emerald-300">
+                    Unsaved draft preserved.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleDiscardDraft}
+                    className="font-semibold text-slate-600 dark:text-slate-300 hover:text-rose-500 cursor-pointer"
+                  >
+                    Discard draft
+                  </button>
+                </div>
+              )}
+
               <div>
                 <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                   Skill Name *
@@ -409,8 +561,8 @@ export function SkillsView() {
                 <input
                   type="text"
                   required
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
+                  value={draftForm.name}
+                  onChange={(e) => updateDraftForm({ name: e.target.value })}
                   placeholder="e.g. Kubernetes, PostgreSQL, GraphQL"
                   className="w-full rounded-xl border border-slate-300 dark:border-emerald-500/25 bg-white dark:bg-[#070C0E] px-3 py-2 text-sm text-slate-900 dark:text-slate-100"
                 />
@@ -422,8 +574,10 @@ export function SkillsView() {
                     Category
                   </label>
                   <select
-                    value={category}
-                    onChange={(e) => setCategory(e.target.value as SkillCategory)}
+                    value={draftForm.category}
+                    onChange={(e) =>
+                      updateDraftForm({ category: e.target.value as SkillCategory })
+                    }
                     className="w-full rounded-xl border border-slate-300 dark:border-emerald-500/25 bg-white dark:bg-[#070C0E] px-3 py-2 text-sm text-slate-900 dark:text-slate-100"
                   >
                     {CATEGORIES.filter((c) => c !== 'All').map((c) => (
@@ -438,8 +592,8 @@ export function SkillsView() {
                     Level
                   </label>
                   <select
-                    value={level}
-                    onChange={(e) => setLevel(e.target.value as SkillLevel)}
+                    value={draftForm.level}
+                    onChange={(e) => updateDraftForm({ level: e.target.value as SkillLevel })}
                     className="w-full rounded-xl border border-slate-300 dark:border-emerald-500/25 bg-white dark:bg-[#070C0E] px-3 py-2 text-sm text-slate-900 dark:text-slate-100"
                   >
                     {LEVELS.map((l) => (
@@ -457,15 +611,15 @@ export function SkillsView() {
                     Initial Proficiency
                   </label>
                   <span className="font-mono font-semibold text-emerald-600 dark:text-emerald-300 tabular-nums">
-                    {progress}%
+                    {draftForm.progress}%
                   </span>
                 </div>
                 <input
                   type="range"
                   min={0}
                   max={100}
-                  value={progress}
-                  onChange={(e) => setProgress(Number(e.target.value))}
+                  value={draftForm.progress}
+                  onChange={(e) => updateDraftForm({ progress: Number(e.target.value) })}
                   className="w-full accent-emerald-500"
                 />
               </div>
@@ -476,8 +630,8 @@ export function SkillsView() {
                 </label>
                 <textarea
                   rows={2}
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
+                  value={draftForm.notes}
+                  onChange={(e) => updateDraftForm({ notes: e.target.value })}
                   placeholder="Projects or concepts practiced..."
                   className="w-full rounded-xl border border-slate-300 dark:border-emerald-500/25 bg-white dark:bg-[#070C0E] px-3 py-2 text-sm text-slate-900 dark:text-slate-100"
                 />
@@ -489,7 +643,7 @@ export function SkillsView() {
                   onClick={() => setModalOpen(false)}
                   className="px-4 py-2 rounded-xl border border-slate-300 dark:border-emerald-500/25 text-xs font-medium cursor-pointer"
                 >
-                  Cancel
+                  Save &amp; Close Draft
                 </button>
                 <button
                   type="submit"
@@ -503,6 +657,20 @@ export function SkillsView() {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        title="Delete skill?"
+        description={
+          deleteTarget
+            ? `Remove ${deleteTarget.name} (${deleteTarget.progress}% mastery) from your skill tracker?`
+            : ''
+        }
+        confirmLabel="Delete Skill"
+        loading={deleting}
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={handleConfirmDelete}
+      />
     </div>
   );
 }

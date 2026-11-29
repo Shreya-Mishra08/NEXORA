@@ -84,9 +84,10 @@ function getStudentProfileById(studentId: number): StudentProfile | null {
        JOIN users u ON u.id = sp.user_id
        WHERE sp.id = ?`
     )
-    .get(studentId) as (Omit<StudentProfile, 'email_reminders' | 'weekly_digest'> & {
+    .get(studentId) as (Omit<StudentProfile, 'email_reminders' | 'weekly_digest' | 'onboarding_completed'> & {
     email_reminders: number;
     weekly_digest: number;
+    onboarding_completed: number;
   }) | undefined;
 
   if (!row) return null;
@@ -94,6 +95,7 @@ function getStudentProfileById(studentId: number): StudentProfile | null {
     ...row,
     email_reminders: Boolean(row.email_reminders),
     weekly_digest: Boolean(row.weekly_digest),
+    onboarding_completed: Boolean(row.onboarding_completed),
   };
 }
 
@@ -196,7 +198,7 @@ const uploadMiddleware = multer({
 // ==================== PUBLIC / DOCS ROUTES ====================
 
 app.get('/api/health', (_req: Request, res: Response) => {
-  res.json({ status: 'ok', service: 'SkillOrbit AI' });
+  res.json({ status: 'ok', service: 'NEXORA' });
 });
 
 app.get('/api/openapi.json', (req: Request, res: Response) => {
@@ -208,7 +210,7 @@ app.get('/api/openapi.json', (req: Request, res: Response) => {
 app.get('/api/postman.json', (req: Request, res: Response) => {
   const proto = req.headers['x-forwarded-proto'] || req.protocol || 'http';
   const host = req.headers['x-forwarded-host'] || req.headers.host || 'localhost:3000';
-  res.setHeader('Content-Disposition', 'attachment; filename="SkillOrbit_AI.postman_collection.json"');
+  res.setHeader('Content-Disposition', 'attachment; filename="NEXORA_API.postman_collection.json"');
   res.json(buildPostmanCollection(`${proto}://${host}`));
 });
 
@@ -259,8 +261,8 @@ app.post('/api/auth/register', (req: Request, res: Response) => {
       const profileInsert = db
         .prepare(
           `INSERT INTO student_profiles (
-            user_id, full_name, college, branch, semester, graduation_year, career_goal, theme_preference
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+            user_id, full_name, college, branch, semester, graduation_year, career_goal, theme_preference, onboarding_completed
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .run(
           userId,
@@ -272,10 +274,11 @@ app.post('/api/auth/register', (req: Request, res: Response) => {
           typeof career_goal === 'string' && career_goal.trim()
             ? career_goal.trim()
             : 'Full-Stack Software Engineer',
-          'dark'
+          'dark',
+          0
         );
       const studentId = Number(profileInsert.lastInsertRowid);
-      logActivity(studentId, 'Created SkillOrbit workspace', 'profile', cleanName);
+      logActivity(studentId, 'Created NEXORA workspace', 'profile', cleanName);
       return { userId, studentId };
     })();
 
@@ -338,6 +341,245 @@ app.get('/api/auth/me', requireAuth, (req: AuthenticatedRequest, res: Response) 
     return;
   }
   res.json({ profile });
+});
+
+app.post('/api/auth/forgot-password', (req: Request, res: Response) => {
+  const cleanEmail = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    res.status(400).json({ error: 'Please provide a valid email address.' });
+    return;
+  }
+
+  const user = db.prepare(`SELECT id, email FROM users WHERE email = ?`).get(cleanEmail) as
+    | { id: number; email: string }
+    | undefined;
+
+  if (user) {
+    const code = String(crypto.randomInt(100000, 1000000));
+    const tokenHash = crypto.createHash('sha256').update(code).digest('hex');
+    const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+
+    db.transaction(() => {
+      db.prepare(`UPDATE password_reset_tokens SET used_at = datetime('now') WHERE user_id = ? AND used_at IS NULL`).run(
+        user.id
+      );
+      db.prepare(`INSERT INTO password_reset_tokens (user_id, token_hash, expires_at) VALUES (?, ?, ?)`).run(
+        user.id,
+        tokenHash,
+        expiresAt
+      );
+    })();
+
+    console.info(`[NEXORA Auth] Password recovery code for ${user.email}: ${code} (expires ${expiresAt})`);
+  }
+
+  res.json({
+    message:
+      'If an account exists for that email, a 6-digit recovery code has been issued (valid for 15 minutes).',
+  });
+});
+
+app.post('/api/auth/reset-password', (req: Request, res: Response) => {
+  const cleanEmail = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
+  const newPassword = typeof req.body?.new_password === 'string' ? req.body.new_password : '';
+
+  if (!cleanEmail || !/^\d{6}$/.test(code)) {
+    res.status(400).json({ error: 'Valid email and 6-digit recovery code are required.' });
+    return;
+  }
+  if (newPassword.length < 8) {
+    res.status(400).json({ error: 'New password must be at least 8 characters long.' });
+    return;
+  }
+
+  const user = db
+    .prepare(
+      `SELECT u.id as user_id, sp.id as student_id
+       FROM users u
+       JOIN student_profiles sp ON sp.user_id = u.id
+       WHERE u.email = ?`
+    )
+    .get(cleanEmail) as { user_id: number; student_id: number } | undefined;
+
+  if (!user) {
+    res.status(400).json({ error: 'Invalid or expired recovery code.' });
+    return;
+  }
+
+  const tokenRow = db
+    .prepare(
+      `SELECT id, token_hash, attempts, expires_at
+       FROM password_reset_tokens
+       WHERE user_id = ? AND used_at IS NULL
+       ORDER BY id DESC LIMIT 1`
+    )
+    .get(user.user_id) as
+    | { id: number; token_hash: string; attempts: number; expires_at: string }
+    | undefined;
+
+  if (!tokenRow || tokenRow.attempts >= 5 || new Date(tokenRow.expires_at).getTime() < Date.now()) {
+    res.status(400).json({ error: 'Recovery code has expired or exceeded attempt limit. Request a new code.' });
+    return;
+  }
+
+  const candidateHash = crypto.createHash('sha256').update(code).digest('hex');
+  const valid = crypto.timingSafeEqual(
+    Buffer.from(candidateHash, 'utf8'),
+    Buffer.from(tokenRow.token_hash, 'utf8')
+  );
+
+  if (!valid) {
+    db.prepare(`UPDATE password_reset_tokens SET attempts = attempts + 1 WHERE id = ?`).run(tokenRow.id);
+    res.status(400).json({ error: 'Invalid recovery code.' });
+    return;
+  }
+
+  const newHash = hashPassword(newPassword);
+  db.transaction(() => {
+    db.prepare(`UPDATE users SET password_hash = ? WHERE id = ?`).run(newHash, user.user_id);
+    db.prepare(`UPDATE password_reset_tokens SET used_at = datetime('now') WHERE id = ?`).run(tokenRow.id);
+    logActivity(user.student_id, 'Reset password via recovery code', 'profile', cleanEmail);
+  })();
+
+  res.json({ message: 'Password updated successfully. You can now sign in with your new password.' });
+});
+
+app.post('/api/auth/change-password', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  const { current_password, new_password } = req.body ?? {};
+  const currentPassword = typeof current_password === 'string' ? current_password : '';
+  const newPassword = typeof new_password === 'string' ? new_password : '';
+
+  if (!currentPassword || newPassword.length < 8) {
+    res.status(400).json({ error: 'Current password and a new password (8+ chars) are required.' });
+    return;
+  }
+
+  const user = db.prepare(`SELECT id, password_hash FROM users WHERE id = ?`).get(req.auth!.userId) as
+    | { id: number; password_hash: string }
+    | undefined;
+
+  if (!user || !verifyPassword(currentPassword, user.password_hash)) {
+    res.status(401).json({ error: 'Current password is incorrect.' });
+    return;
+  }
+
+  db.prepare(`UPDATE users SET password_hash = ? WHERE id = ?`).run(hashPassword(newPassword), user.id);
+  logActivity(req.auth!.studentId, 'Updated account password', 'profile', req.auth!.email);
+  res.json({ message: 'Password updated successfully.' });
+});
+
+app.post('/api/onboarding/complete', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  const studentId = req.auth!.studentId;
+  const current = getStudentProfileById(studentId);
+  if (!current) {
+    res.status(404).json({ error: 'Profile not found.' });
+    return;
+  }
+
+  const body = req.body ?? {};
+  const careerGoal =
+    typeof body.career_goal === 'string' && body.career_goal.trim()
+      ? body.career_goal.trim()
+      : current.career_goal;
+  const branch = typeof body.branch === 'string' && body.branch.trim() ? body.branch.trim() : current.branch;
+  const graduationYear =
+    body.graduation_year !== undefined
+      ? Math.min(2035, Math.max(2020, Number(body.graduation_year) || current.graduation_year))
+      : current.graduation_year;
+
+  const starterSkills = Array.isArray(body.skills) ? body.skills : [];
+  const rawInternship = body.first_internship ?? body.internship;
+  const firstInternship =
+    rawInternship && typeof rawInternship === 'object' ? rawInternship : null;
+
+  db.transaction(() => {
+    db.prepare(
+      `UPDATE student_profiles
+       SET career_goal = ?, branch = ?, graduation_year = ?, onboarding_completed = 1, updated_at = datetime('now')
+       WHERE id = ?`
+    ).run(careerGoal, branch, graduationYear, studentId);
+
+    const insertSkill = db.prepare(
+      `INSERT INTO skills (student_id, name, category, level, progress, target_role_weight, notes)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
+    );
+
+    for (const raw of starterSkills.slice(0, 12)) {
+      if (!raw || typeof raw.name !== 'string' || !raw.name.trim()) continue;
+      const category: SkillCategory = ALLOWED_SKILL_CATEGORIES.includes(raw.category)
+        ? raw.category
+        : 'Core CS';
+      const level: SkillLevel = ALLOWED_SKILL_LEVELS.includes(raw.level) ? raw.level : 'Intermediate';
+      const progress = Math.min(100, Math.max(0, Number(raw.progress) || 50));
+      insertSkill.run(studentId, raw.name.trim(), category, level, progress, 80, '');
+    }
+
+    if (
+      firstInternship &&
+      typeof firstInternship.company === 'string' &&
+      firstInternship.company.trim() &&
+      typeof firstInternship.role === 'string' &&
+      firstInternship.role.trim()
+    ) {
+      const status: InternshipStatus = ALLOWED_INTERNSHIP_STATUSES.includes(firstInternship.status)
+        ? firstInternship.status
+        : 'Saved';
+      const workMode: WorkMode = ALLOWED_WORK_MODES.includes(firstInternship.work_mode)
+        ? firstInternship.work_mode
+        : 'Hybrid';
+      db.prepare(
+        `INSERT INTO internships (student_id, company, role, location, work_mode, deadline, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`
+      ).run(
+        studentId,
+        firstInternship.company.trim(),
+        firstInternship.role.trim(),
+        typeof firstInternship.location === 'string' && firstInternship.location.trim()
+          ? firstInternship.location.trim()
+          : 'Remote',
+        workMode,
+        typeof firstInternship.deadline === 'string' ? firstInternship.deadline.trim() : '',
+        status
+      );
+    }
+
+    logActivity(studentId, 'Completed guided onboarding', 'profile', careerGoal);
+  })();
+
+  const updated = getStudentProfileById(studentId);
+  res.json({ profile: updated });
+});
+
+app.delete('/api/account', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  const password = typeof req.body?.password === 'string' ? req.body.password : '';
+  if (!password) {
+    res.status(400).json({ error: 'Password confirmation is required to delete your account.' });
+    return;
+  }
+
+  const user = db.prepare(`SELECT id, password_hash FROM users WHERE id = ?`).get(req.auth!.userId) as
+    | { id: number; password_hash: string }
+    | undefined;
+
+  if (!user || !verifyPassword(password, user.password_hash)) {
+    res.status(401).json({ error: 'Password is incorrect.' });
+    return;
+  }
+
+  const certFiles = db
+    .prepare(`SELECT file_path FROM certificates WHERE student_id = ? AND file_path IS NOT NULL`)
+    .all(req.auth!.studentId) as { file_path: string }[];
+
+  for (const row of certFiles) {
+    const resolvedPath = path.resolve(uploadsDir, path.basename(row.file_path));
+    if (resolvedPath.startsWith(uploadsDir + path.sep) && fs.existsSync(resolvedPath)) {
+      fs.unlinkSync(resolvedPath);
+    }
+  }
+
+  db.prepare(`DELETE FROM users WHERE id = ?`).run(user.id);
+  res.json({ deleted: true });
 });
 
 // ==================== DASHBOARD SUMMARY ====================
@@ -496,12 +738,16 @@ app.patch('/api/profile', requireAuth, (req: AuthenticatedRequest, res: Response
     typeof body.email_reminders === 'boolean' ? body.email_reminders : current.email_reminders;
   const weeklyDigest =
     typeof body.weekly_digest === 'boolean' ? body.weekly_digest : current.weekly_digest;
+  const onboardingCompleted =
+    typeof body.onboarding_completed === 'boolean'
+      ? body.onboarding_completed
+      : current.onboarding_completed;
 
   db.prepare(
     `UPDATE student_profiles
      SET full_name = ?, college = ?, branch = ?, semester = ?, graduation_year = ?,
          career_goal = ?, bio = ?, github_url = ?, linkedin_url = ?,
-         theme_preference = ?, email_reminders = ?, weekly_digest = ?, updated_at = datetime('now')
+         theme_preference = ?, email_reminders = ?, weekly_digest = ?, onboarding_completed = ?, updated_at = datetime('now')
      WHERE id = ?`
   ).run(
     fullName,
@@ -516,6 +762,7 @@ app.patch('/api/profile', requireAuth, (req: AuthenticatedRequest, res: Response
     themePreference,
     emailReminders ? 1 : 0,
     weeklyDigest ? 1 : 0,
+    onboardingCompleted ? 1 : 0,
     studentId
   );
 
@@ -1176,7 +1423,7 @@ async function startServer() {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`SkillOrbit AI server running on http://0.0.0.0:${PORT}`);
+    console.log(`NEXORA server running on http://0.0.0.0:${PORT}`);
   });
 }
 

@@ -1,6 +1,6 @@
 {
-  "name": "SkillOrbit AI",
-  "description": "AI-based internship, skill, certificate, and learning progress tracker with personalized Gemini career coaching for students.",
+  "name": "NEXORA",
+  "description": "AI-Based Internship & Skill Tracker — Track Skills. Build Experience. Unlock Opportunities.",
   "requestFramePermissions": [],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"

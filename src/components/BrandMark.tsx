@@ -1,32 +1,49 @@
-export function BrandOrbitalIcon({ className = 'w-6 h-6' }: { className?: string }) {
+export function BrandOrbitalIcon({ className = 'w-7 h-7' }: { className?: string }) {
   return (
-    <svg viewBox="0 0 32 32" fill="none" aria-hidden="true" className={className}>
+    <svg viewBox="0 0 36 36" fill="none" aria-hidden="true" className={className}>
       <defs>
-        <linearGradient id="skillorbit-emerald" x1="3" y1="3" x2="29" y2="29" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#10B981" />
-          <stop offset="100%" stopColor="#06B6D4" />
+        <linearGradient id="nexora-orbital-grad" x1="4" y1="4" x2="32" y2="32" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#34D399" />
+          <stop offset="55%" stopColor="#10B981" />
+          <stop offset="100%" stopColor="#22D3EE" />
+        </linearGradient>
+        <linearGradient id="nexora-n-grad" x1="11" y1="10" x2="25" y2="26" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#A7F3D0" />
+          <stop offset="50%" stopColor="#10B981" />
+          <stop offset="100%" stopColor="#22D3EE" />
         </linearGradient>
       </defs>
+      {/* Subtle outer orbital arc */}
       <circle
-        cx="16"
-        cy="16"
-        r="11.5"
-        stroke="url(#skillorbit-emerald)"
-        strokeWidth="1.9"
-        strokeDasharray="46 14"
+        cx="18"
+        cy="18"
+        r="14.2"
+        stroke="url(#nexora-orbital-grad)"
+        strokeWidth="1.35"
+        strokeOpacity="0.45"
+        strokeDasharray="62 18"
       />
+      {/* Tilted elliptical orbit */}
       <ellipse
-        cx="16"
-        cy="16"
-        rx="13.5"
-        ry="5.2"
-        transform="rotate(-28 16 16)"
-        stroke="url(#skillorbit-emerald)"
+        cx="18"
+        cy="18"
+        rx="15.2"
+        ry="6.1"
+        transform="rotate(-26 18 18)"
+        stroke="url(#nexora-orbital-grad)"
         strokeWidth="1.5"
-        strokeOpacity="0.85"
+        strokeOpacity="0.88"
       />
-      <circle cx="16" cy="16" r="3.4" fill="url(#skillorbit-emerald)" />
-      <circle cx="25.5" cy="9.5" r="1.6" fill="#22D3EE" />
+      {/* Precision geometric "N" monogram */}
+      <path
+        d="M12.2 24.5V11.5L23.8 24.5V11.5"
+        stroke="url(#nexora-n-grad)"
+        strokeWidth="2.55"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      {/* Orbital satellite beacon */}
+      <circle cx="29.4" cy="12.2" r="2.1" fill="#22D3EE" />
     </svg>
   );
 }

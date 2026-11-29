@@ -11,9 +11,11 @@ import {
 } from 'lucide-react';
 import { apiFetch, fetchAuthenticatedFileBlob } from '../lib/api';
 import { useApp } from '../context/AppContext';
+import { ConfirmDialog } from './ConfirmDialog';
 import type {
   Certificate,
   LearningProgress,
+  LearningStatus,
   SkillCategory,
 } from '../types/skillorbit';
 
@@ -26,8 +28,48 @@ const CATEGORIES: SkillCategory[] = [
   'Core CS',
 ];
 
+const LEARNING_STATUSES: LearningStatus[] = ['Not Started', 'In Progress', 'Completed'];
+
+interface CertDraftState {
+  title: string;
+  issuer: string;
+  credentialId: string;
+  credentialUrl: string;
+  completionDate: string;
+  skillsCovered: string;
+}
+
+const EMPTY_CERT_DRAFT: CertDraftState = {
+  title: '',
+  issuer: '',
+  credentialId: '',
+  credentialUrl: '',
+  completionDate: '',
+  skillsCovered: '',
+};
+
+interface CourseDraftState {
+  courseTitle: string;
+  platform: string;
+  category: SkillCategory;
+  progressPercent: number;
+  hoursCompleted: number;
+  totalHours: number;
+  targetDate: string;
+}
+
+const EMPTY_COURSE_DRAFT: CourseDraftState = {
+  courseTitle: '',
+  platform: '',
+  category: 'Backend',
+  progressPercent: 0,
+  hoursCompleted: 0,
+  totalHours: 15,
+  targetDate: '',
+};
+
 export function CertificatesLearningView() {
-  const { addToast } = useApp();
+  const { addToast, getDraft, setDraft, clearDraft } = useApp();
   const [subTab, setSubTab] = useState<'certificates' | 'courses'>('certificates');
   const [certificates, setCertificates] = useState<Certificate[]>([]);
   const [courses, setCourses] = useState<LearningProgress[]>([]);
@@ -35,30 +77,57 @@ export function CertificatesLearningView() {
 
   // Certificate Modal
   const [certModal, setCertModal] = useState(false);
-  const [certTitle, setCertTitle] = useState('');
-  const [certIssuer, setCertIssuer] = useState('');
-  const [certId, setCertId] = useState('');
-  const [certUrl, setCertUrl] = useState('');
-  const [certDate, setCertDate] = useState('');
-  const [certSkills, setCertSkills] = useState('');
+  const savedCertDraft = getDraft<CertDraftState>('certificate-create');
+  const [certDraft, setCertDraft] = useState<CertDraftState>(savedCertDraft ?? EMPTY_CERT_DRAFT);
   const [certFile, setCertFile] = useState<File | null>(null);
   const [savingCert, setSavingCert] = useState(false);
 
   // Course Modal
   const [courseModal, setCourseModal] = useState(false);
-  const [courseTitle, setCourseTitle] = useState('');
-  const [platform, setPlatform] = useState('');
-  const [courseCat, setCourseCat] = useState<SkillCategory>('Backend');
-  const [progressPercent, setProgressPercent] = useState(0);
-  const [hoursCompleted, setHoursCompleted] = useState(0);
-  const [totalHours, setTotalHours] = useState(15);
-  const [targetDate, setTargetDate] = useState('');
+  const savedCourseDraft = getDraft<CourseDraftState>('course-create');
+  const [courseDraft, setCourseDraft] = useState<CourseDraftState>(
+    savedCourseDraft ?? EMPTY_COURSE_DRAFT
+  );
   const [savingCourse, setSavingCourse] = useState(false);
 
   // File Preview Modal
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [previewName, setPreviewName] = useState<string>('');
   const [previewMime, setPreviewMime] = useState<string>('');
+
+  // Destructive Confirmation
+  const [deleteTarget, setDeleteTarget] = useState<
+    | { kind: 'certificate'; item: Certificate }
+    | { kind: 'course'; item: LearningProgress }
+    | null
+  >(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const hasCertDraft = Boolean(
+    savedCertDraft &&
+      (savedCertDraft.title.trim() ||
+        savedCertDraft.issuer.trim() ||
+        savedCertDraft.skillsCovered.trim())
+  );
+  const hasCourseDraft = Boolean(
+    savedCourseDraft && (savedCourseDraft.courseTitle.trim() || savedCourseDraft.platform.trim())
+  );
+
+  const updateCertDraft = (patch: Partial<CertDraftState>) => {
+    setCertDraft((prev) => {
+      const next = { ...prev, ...patch };
+      setDraft('certificate-create', next);
+      return next;
+    });
+  };
+
+  const updateCourseDraft = (patch: Partial<CourseDraftState>) => {
+    setCourseDraft((prev) => {
+      const next = { ...prev, ...patch };
+      setDraft('course-create', next);
+      return next;
+    });
+  };
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -88,7 +157,7 @@ export function CertificatesLearningView() {
 
   const handleCreateCertificate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!certTitle.trim() || !certIssuer.trim()) {
+    if (!certDraft.title.trim() || !certDraft.issuer.trim()) {
       addToast('error', 'Title and issuer are required');
       return;
     }
@@ -96,12 +165,12 @@ export function CertificatesLearningView() {
     setSavingCert(true);
     try {
       const formData = new FormData();
-      formData.append('title', certTitle.trim());
-      formData.append('issuer', certIssuer.trim());
-      formData.append('credential_id', certId.trim());
-      formData.append('credential_url', certUrl.trim());
-      formData.append('completion_date', certDate);
-      formData.append('skills_covered', certSkills.trim());
+      formData.append('title', certDraft.title.trim());
+      formData.append('issuer', certDraft.issuer.trim());
+      formData.append('credential_id', certDraft.credentialId.trim());
+      formData.append('credential_url', certDraft.credentialUrl.trim());
+      formData.append('completion_date', certDraft.completionDate);
+      formData.append('skills_covered', certDraft.skillsCovered.trim());
       if (certFile) {
         formData.append('certificate_file', certFile);
       }
@@ -111,15 +180,11 @@ export function CertificatesLearningView() {
         body: formData,
       });
 
-      addToast('success', 'Certificate added', certTitle.trim());
-      setCertModal(false);
-      setCertTitle('');
-      setCertIssuer('');
-      setCertId('');
-      setCertUrl('');
-      setCertDate('');
-      setCertSkills('');
+      addToast('success', 'Certificate added', certDraft.title.trim());
+      clearDraft('certificate-create');
+      setCertDraft(EMPTY_CERT_DRAFT);
       setCertFile(null);
+      setCertModal(false);
       await loadAll();
     } catch (err) {
       addToast('error', 'Upload failed', err instanceof Error ? err.message : undefined);
@@ -140,19 +205,9 @@ export function CertificatesLearningView() {
     }
   };
 
-  const handleDeleteCert = async (cert: Certificate) => {
-    try {
-      await apiFetch(`/api/certificates/${cert.id}`, { method: 'DELETE' });
-      setCertificates((prev) => prev.filter((c) => c.id !== cert.id));
-      addToast('info', 'Certificate deleted', cert.title);
-    } catch (err) {
-      addToast('error', 'Delete failed', err instanceof Error ? err.message : undefined);
-    }
-  };
-
   const handleCreateCourse = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!courseTitle.trim() || !platform.trim()) {
+    if (!courseDraft.courseTitle.trim() || !courseDraft.platform.trim()) {
       addToast('error', 'Course title and platform are required');
       return;
     }
@@ -162,21 +217,19 @@ export function CertificatesLearningView() {
       await apiFetch('/api/learning', {
         method: 'POST',
         body: JSON.stringify({
-          course_title: courseTitle.trim(),
-          platform: platform.trim(),
-          category: courseCat,
-          progress_percent: progressPercent,
-          hours_completed: hoursCompleted,
-          total_hours: totalHours,
-          target_date: targetDate,
+          course_title: courseDraft.courseTitle.trim(),
+          platform: courseDraft.platform.trim(),
+          category: courseDraft.category,
+          progress_percent: courseDraft.progressPercent,
+          hours_completed: courseDraft.hoursCompleted,
+          total_hours: courseDraft.totalHours,
+          target_date: courseDraft.targetDate,
         }),
       });
-      addToast('success', 'Course added', courseTitle.trim());
+      addToast('success', 'Course added', courseDraft.courseTitle.trim());
+      clearDraft('course-create');
+      setCourseDraft(EMPTY_COURSE_DRAFT);
       setCourseModal(false);
-      setCourseTitle('');
-      setPlatform('');
-      setProgressPercent(0);
-      setHoursCompleted(0);
       await loadAll();
     } catch (err) {
       addToast('error', 'Could not add course', err instanceof Error ? err.message : undefined);
@@ -185,30 +238,48 @@ export function CertificatesLearningView() {
     }
   };
 
-  const handleUpdateCourseProgress = async (course: LearningProgress, nextPct: number) => {
-    const nextHours = Number(((nextPct / 100) * course.total_hours).toFixed(1));
+  const handleUpdateCourse = async (
+    course: LearningProgress,
+    patch: Partial<Pick<LearningProgress, 'progress_percent' | 'hours_completed' | 'status'>>
+  ) => {
     try {
       const res = await apiFetch<{ item: LearningProgress }>(`/api/learning/${course.id}`, {
         method: 'PATCH',
-        body: JSON.stringify({
-          progress_percent: nextPct,
-          hours_completed: nextHours,
-        }),
+        body: JSON.stringify(patch),
       });
       setCourses((prev) => prev.map((c) => (c.id === course.id ? res.item : c)));
-      addToast('success', 'Course progress saved', `${course.course_title}: ${nextPct}%`);
+      addToast('success', 'Course updated', `${course.course_title}`);
     } catch (err) {
       addToast('error', 'Update failed', err instanceof Error ? err.message : undefined);
     }
   };
 
-  const handleDeleteCourse = async (course: LearningProgress) => {
+  const handleUpdateCourseProgress = async (course: LearningProgress, nextPct: number) => {
+    const nextHours = Number(((nextPct / 100) * course.total_hours).toFixed(1));
+    await handleUpdateCourse(course, {
+      progress_percent: nextPct,
+      hours_completed: nextHours,
+    });
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
     try {
-      await apiFetch(`/api/learning/${course.id}`, { method: 'DELETE' });
-      setCourses((prev) => prev.filter((c) => c.id !== course.id));
-      addToast('info', 'Course removed', course.course_title);
+      if (deleteTarget.kind === 'certificate') {
+        await apiFetch(`/api/certificates/${deleteTarget.item.id}`, { method: 'DELETE' });
+        setCertificates((prev) => prev.filter((c) => c.id !== deleteTarget.item.id));
+        addToast('info', 'Certificate deleted', deleteTarget.item.title);
+      } else {
+        await apiFetch(`/api/learning/${deleteTarget.item.id}`, { method: 'DELETE' });
+        setCourses((prev) => prev.filter((c) => c.id !== deleteTarget.item.id));
+        addToast('info', 'Course removed', deleteTarget.item.course_title);
+      }
+      setDeleteTarget(null);
     } catch (err) {
       addToast('error', 'Delete failed', err instanceof Error ? err.message : undefined);
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -258,7 +329,15 @@ export function CertificatesLearningView() {
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-slate-950 bg-gradient-to-r from-emerald-400 to-cyan-400 hover:from-emerald-300 hover:to-cyan-300 shadow-[0_0_16px_rgba(16,185,129,0.25)] whitespace-nowrap cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>{subTab === 'certificates' ? 'Add Certificate' : 'Add Course'}</span>
+            <span>
+              {subTab === 'certificates'
+                ? hasCertDraft
+                  ? 'Resume Certificate Draft'
+                  : 'Add Certificate'
+                : hasCourseDraft
+                  ? 'Resume Course Draft'
+                  : 'Add Course'}
+            </span>
           </button>
         </div>
       </div>
@@ -306,7 +385,7 @@ export function CertificatesLearningView() {
                   </div>
                   <button
                     type="button"
-                    onClick={() => handleDeleteCert(cert)}
+                    onClick={() => setDeleteTarget({ kind: 'certificate', item: cert })}
                     aria-label={`Delete ${cert.title}`}
                     className="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 cursor-pointer shrink-0"
                   >
@@ -382,17 +461,33 @@ export function CertificatesLearningView() {
                     {course.course_title}
                   </h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    {course.platform} · {course.category} · {course.status}
+                    {course.platform} · {course.category}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => handleDeleteCourse(course)}
-                  aria-label={`Delete ${course.course_title}`}
-                  className="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 cursor-pointer shrink-0"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <select
+                    value={course.status}
+                    onChange={(e) =>
+                      handleUpdateCourse(course, { status: e.target.value as LearningStatus })
+                    }
+                    aria-label={`Status for ${course.course_title}`}
+                    className="rounded-lg border border-slate-200 dark:border-emerald-500/25 bg-slate-50 dark:bg-[#070C0E] px-2 py-1 text-[11px] font-medium text-slate-700 dark:text-emerald-200 cursor-pointer"
+                  >
+                    {LEARNING_STATUSES.map((st) => (
+                      <option key={st} value={st}>
+                        {st}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => setDeleteTarget({ kind: 'course', item: course })}
+                    aria-label={`Delete ${course.course_title}`}
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 cursor-pointer"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
 
               <div className="space-y-2">
@@ -459,6 +554,25 @@ export function CertificatesLearningView() {
               </button>
             </div>
             <form onSubmit={handleCreateCertificate} className="p-6 space-y-4">
+              {hasCertDraft && (
+                <div className="flex items-center justify-between gap-3 rounded-xl border border-emerald-500/25 bg-emerald-500/8 px-3 py-2 text-xs">
+                  <span className="text-emerald-700 dark:text-emerald-300">
+                    Unsaved certificate draft preserved.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      clearDraft('certificate-create');
+                      setCertDraft(EMPTY_CERT_DRAFT);
+                      setCertFile(null);
+                    }}
+                    className="font-semibold text-slate-600 dark:text-slate-300 hover:text-rose-500 cursor-pointer"
+                  >
+                    Discard draft
+                  </button>
+                </div>
+              )}
+
               <div>
                 <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                   Certificate Title *
@@ -466,8 +580,8 @@ export function CertificatesLearningView() {
                 <input
                   type="text"
                   required
-                  value={certTitle}
-                  onChange={(e) => setCertTitle(e.target.value)}
+                  value={certDraft.title}
+                  onChange={(e) => updateCertDraft({ title: e.target.value })}
                   placeholder="e.g. AWS Certified Cloud Practitioner"
                   className="w-full rounded-xl border border-slate-300 dark:border-emerald-500/25 bg-white dark:bg-[#080E11] px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 />
@@ -481,8 +595,8 @@ export function CertificatesLearningView() {
                   <input
                     type="text"
                     required
-                    value={certIssuer}
-                    onChange={(e) => setCertIssuer(e.target.value)}
+                    value={certDraft.issuer}
+                    onChange={(e) => updateCertDraft({ issuer: e.target.value })}
                     placeholder="e.g. Amazon Web Services"
                     className="w-full rounded-xl border border-slate-300 dark:border-emerald-500/25 bg-white dark:bg-[#080E11] px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
                   />
@@ -493,8 +607,8 @@ export function CertificatesLearningView() {
                   </label>
                   <input
                     type="date"
-                    value={certDate}
-                    onChange={(e) => setCertDate(e.target.value)}
+                    value={certDraft.completionDate}
+                    onChange={(e) => updateCertDraft({ completionDate: e.target.value })}
                     className="w-full rounded-xl border border-slate-300 dark:border-emerald-500/25 bg-white dark:bg-[#080E11] px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
                   />
                 </div>
@@ -507,8 +621,8 @@ export function CertificatesLearningView() {
                   </label>
                   <input
                     type="text"
-                    value={certId}
-                    onChange={(e) => setCertId(e.target.value)}
+                    value={certDraft.credentialId}
+                    onChange={(e) => updateCertDraft({ credentialId: e.target.value })}
                     className="w-full rounded-xl border border-slate-300 dark:border-emerald-500/25 bg-white dark:bg-[#080E11] px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
                   />
                 </div>
@@ -518,8 +632,8 @@ export function CertificatesLearningView() {
                   </label>
                   <input
                     type="url"
-                    value={certUrl}
-                    onChange={(e) => setCertUrl(e.target.value)}
+                    value={certDraft.credentialUrl}
+                    onChange={(e) => updateCertDraft({ credentialUrl: e.target.value })}
                     placeholder="https://..."
                     className="w-full rounded-xl border border-slate-300 dark:border-emerald-500/25 bg-white dark:bg-[#080E11] px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
                   />
@@ -532,8 +646,8 @@ export function CertificatesLearningView() {
                 </label>
                 <input
                   type="text"
-                  value={certSkills}
-                  onChange={(e) => setCertSkills(e.target.value)}
+                  value={certDraft.skillsCovered}
+                  onChange={(e) => updateCertDraft({ skillsCovered: e.target.value })}
                   placeholder="e.g. IAM, S3, Cloud Networking"
                   className="w-full rounded-xl border border-slate-300 dark:border-emerald-500/25 bg-white dark:bg-[#080E11] px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 />
@@ -561,7 +675,7 @@ export function CertificatesLearningView() {
                   onClick={() => setCertModal(false)}
                   className="px-4 py-2 rounded-xl border border-slate-300 dark:border-emerald-500/25 text-xs font-medium cursor-pointer"
                 >
-                  Cancel
+                  Save &amp; Close Draft
                 </button>
                 <button
                   type="submit"
@@ -591,6 +705,24 @@ export function CertificatesLearningView() {
               </button>
             </div>
             <form onSubmit={handleCreateCourse} className="p-6 space-y-4">
+              {hasCourseDraft && (
+                <div className="flex items-center justify-between gap-3 rounded-xl border border-emerald-500/25 bg-emerald-500/8 px-3 py-2 text-xs">
+                  <span className="text-emerald-700 dark:text-emerald-300">
+                    Unsaved course draft preserved.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      clearDraft('course-create');
+                      setCourseDraft(EMPTY_COURSE_DRAFT);
+                    }}
+                    className="font-semibold text-slate-600 dark:text-slate-300 hover:text-rose-500 cursor-pointer"
+                  >
+                    Discard draft
+                  </button>
+                </div>
+              )}
+
               <div>
                 <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                   Course Title *
@@ -598,8 +730,8 @@ export function CertificatesLearningView() {
                 <input
                   type="text"
                   required
-                  value={courseTitle}
-                  onChange={(e) => setCourseTitle(e.target.value)}
+                  value={courseDraft.courseTitle}
+                  onChange={(e) => updateCourseDraft({ courseTitle: e.target.value })}
                   placeholder="e.g. System Design for Scale"
                   className="w-full rounded-xl border border-slate-300 dark:border-emerald-500/25 bg-white dark:bg-[#080E11] px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 />
@@ -613,8 +745,8 @@ export function CertificatesLearningView() {
                   <input
                     type="text"
                     required
-                    value={platform}
-                    onChange={(e) => setPlatform(e.target.value)}
+                    value={courseDraft.platform}
+                    onChange={(e) => updateCourseDraft({ platform: e.target.value })}
                     placeholder="e.g. Coursera, Udemy"
                     className="w-full rounded-xl border border-slate-300 dark:border-emerald-500/25 bg-white dark:bg-[#080E11] px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
                   />
@@ -624,8 +756,10 @@ export function CertificatesLearningView() {
                     Category
                   </label>
                   <select
-                    value={courseCat}
-                    onChange={(e) => setCourseCat(e.target.value as SkillCategory)}
+                    value={courseDraft.category}
+                    onChange={(e) =>
+                      updateCourseDraft({ category: e.target.value as SkillCategory })
+                    }
                     className="w-full rounded-xl border border-slate-300 dark:border-emerald-500/25 bg-white dark:bg-[#080E11] px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
                   >
                     {CATEGORIES.map((c) => (
@@ -646,8 +780,10 @@ export function CertificatesLearningView() {
                     type="number"
                     min={0}
                     max={100}
-                    value={progressPercent}
-                    onChange={(e) => setProgressPercent(Number(e.target.value))}
+                    value={courseDraft.progressPercent}
+                    onChange={(e) =>
+                      updateCourseDraft({ progressPercent: Number(e.target.value) })
+                    }
                     className="w-full rounded-xl border border-slate-300 dark:border-emerald-500/25 bg-white dark:bg-[#080E11] px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-emerald-500"
                   />
                 </div>
@@ -659,8 +795,10 @@ export function CertificatesLearningView() {
                     type="number"
                     min={0}
                     step={0.5}
-                    value={hoursCompleted}
-                    onChange={(e) => setHoursCompleted(Number(e.target.value))}
+                    value={courseDraft.hoursCompleted}
+                    onChange={(e) =>
+                      updateCourseDraft({ hoursCompleted: Number(e.target.value) })
+                    }
                     className="w-full rounded-xl border border-slate-300 dark:border-emerald-500/25 bg-white dark:bg-[#080E11] px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-emerald-500"
                   />
                 </div>
@@ -671,8 +809,8 @@ export function CertificatesLearningView() {
                   <input
                     type="number"
                     min={1}
-                    value={totalHours}
-                    onChange={(e) => setTotalHours(Number(e.target.value))}
+                    value={courseDraft.totalHours}
+                    onChange={(e) => updateCourseDraft({ totalHours: Number(e.target.value) })}
                     className="w-full rounded-xl border border-slate-300 dark:border-emerald-500/25 bg-white dark:bg-[#080E11] px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-emerald-500"
                   />
                 </div>
@@ -684,8 +822,8 @@ export function CertificatesLearningView() {
                 </label>
                 <input
                   type="date"
-                  value={targetDate}
-                  onChange={(e) => setTargetDate(e.target.value)}
+                  value={courseDraft.targetDate}
+                  onChange={(e) => updateCourseDraft({ targetDate: e.target.value })}
                   className="w-full rounded-xl border border-slate-300 dark:border-emerald-500/25 bg-white dark:bg-[#080E11] px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 />
               </div>
@@ -696,7 +834,7 @@ export function CertificatesLearningView() {
                   onClick={() => setCourseModal(false)}
                   className="px-4 py-2 rounded-xl border border-slate-300 dark:border-emerald-500/25 text-xs font-medium cursor-pointer"
                 >
-                  Cancel
+                  Save &amp; Close Draft
                 </button>
                 <button
                   type="submit"
@@ -753,6 +891,24 @@ export function CertificatesLearningView() {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        title={
+          deleteTarget?.kind === 'certificate' ? 'Delete certificate?' : 'Remove learning course?'
+        }
+        description={
+          deleteTarget
+            ? deleteTarget.kind === 'certificate'
+              ? `This will permanently delete "${deleteTarget.item.title}" and any uploaded file.`
+              : `This will remove "${deleteTarget.item.course_title}" from your learning tracker.`
+            : ''
+        }
+        confirmLabel={deleteTarget?.kind === 'certificate' ? 'Delete Certificate' : 'Remove Course'}
+        loading={deleting}
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={handleConfirmDelete}
+      />
     </div>
   );
 }

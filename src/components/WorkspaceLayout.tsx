@@ -68,7 +68,7 @@ export function WorkspaceLayout({ activeTab, onSelectTab, children }: WorkspaceL
             <BrandOrbitalIcon className="w-6 h-6 shrink-0" />
             {!isCompact && (
               <span className="font-display text-base font-bold tracking-tight text-slate-900 dark:text-white whitespace-nowrap">
-                SkillOrbit AI
+                NEXORA
               </span>
             )}
           </div>
@@ -198,7 +198,9 @@ export function WorkspaceLayout({ activeTab, onSelectTab, children }: WorkspaceL
               <Menu className="w-4 h-4" />
             </button>
             <div className="flex items-center gap-2 text-sm min-w-0">
-              <span className="text-slate-500 dark:text-slate-400 hidden sm:inline">Workspace</span>
+              <span className="text-slate-500 dark:text-slate-400 hidden sm:inline font-medium">
+                NEXORA
+              </span>
               <span className="text-slate-400 hidden sm:inline">/</span>
               <span className="font-semibold text-slate-900 dark:text-white truncate">
                 {currentItem.label}

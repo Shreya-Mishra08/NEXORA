@@ -1,4 +1,4 @@
--- SkillOrbit AI — MySQL 8 Relational Schema
+-- NEXORA — MySQL 8 Relational Schema
 
 CREATE DATABASE IF NOT EXISTS skillorbit_db
   CHARACTER SET utf8mb4

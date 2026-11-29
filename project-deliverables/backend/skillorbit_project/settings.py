@@ -135,7 +135,7 @@ REST_FRAMEWORK = {
 }
 
 SPECTACULAR_SETTINGS = {
-    'TITLE': 'SkillOrbit AI REST API',
+    'TITLE': 'NEXORA REST API',
     'DESCRIPTION': 'AI-Based Internship & Skill Tracker Backend API',
     'VERSION': '1.0.0',
 }
