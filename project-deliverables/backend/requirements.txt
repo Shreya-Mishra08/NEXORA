@@ -1,0 +1,10 @@
+Django>=5.1,<5.2
+djangorestframework>=3.15,<4.0
+django-cors-headers>=4.4,<5.0
+drf-spectacular>=0.27,<1.0
+python-dotenv>=1.0,<2.0
+google-genai>=1.0.0
+Pillow>=10.4,<12.0
+gunicorn>=22.0,<24.0
+# Optional for MySQL in production (not required for SQLite development/preview):
+# mysqlclient>=2.2,<3.0

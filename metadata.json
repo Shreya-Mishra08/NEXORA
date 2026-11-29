@@ -1,0 +1,8 @@
+{
+  "name": "SkillOrbit AI",
+  "description": "AI-based internship, skill, certificate, and learning progress tracker with personalized Gemini career coaching for students.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
